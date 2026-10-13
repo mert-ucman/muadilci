@@ -362,7 +362,10 @@ export function Navbar() {
                           onClick={() => {
                             markNotificationRead(n.id);
                             setNotifOpen(false);
-                            if (n.type === 'new_review' || n.type === 'review_updated') {
+                            // Sunucunun hazır metin + bağlantıyla yazdığı bildirimler (kupon, silme talebi…)
+                            if (n.url) {
+                              navigate(n.url);
+                            } else if (n.type === 'new_review' || n.type === 'review_updated') {
                               navigate('/moderasyon');
                             } else if (n.type === 'review_approved' || n.type === 'review_rejected') {
                               if (n.perfumeUrl) {
@@ -409,7 +412,9 @@ export function Navbar() {
                               className="text-[12px] leading-[1.5]"
                               style={{ fontWeight: isUnread ? 600 : 400, color: C.text }}
                             >
-                              {n.type === 'new_review'
+                              {n.text
+                                ? n.text
+                                : n.type === 'new_review'
                                 ? `Yeni yorum: ${n.authorName}${n.muadilName ? ` — ${n.muadilName}` : ''}`
                                 : n.type === 'review_updated'
                                 ? `Yorum güncelleme: ${n.authorName}${n.muadilName ? ` — ${n.muadilName}` : ''}`

@@ -23,6 +23,11 @@ export const LEADERBOARD_MIN_REVIEWS = 10;
 
 // ── Yardımcı ─────────────────────────────────────────────────────────────────
 
+// Puan verilmiş mi? Puan opsiyonel: sadece yorum içeren değerlendirmeler
+// ortalamalara katılmaz (üç puanın üçü de sayı olmalı).
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+export const isRated = (c) => isNum(c?.similarity) && isNum(c?.projection) && isNum(c?.longevity);
+
 function bayesianAvg(itemAvg, itemCount, globalMean, C) {
   if (itemCount === 0 || globalMean === null) return null;
   // Tam hassasiyet döndürülür — yuvarlama yalnızca gösterim katmanında yapılır.
@@ -40,10 +45,11 @@ function weightedMean(entries) {
 // ── Tekil muadil skoru (UI'da gösterim için — değişmedi) ──────────────────────
 // Döndürdüğü overall = kullanıcıya gösterilen dürüst ortalama.
 export function calcScores(muadilId, allComments) {
-  const ok = allComments.filter(
+  const all = allComments.filter(
     (c) => c.muadilPerfumeId === muadilId && c.status === 'approved'
   );
-  if (!ok.length) return { scent: null, projection: null, longevity: null, overall: null, count: 0 };
+  const ok = all.filter(isRated);
+  if (!ok.length) return { scent: null, projection: null, longevity: null, overall: null, count: all.length };
 
   const avg = (arr) => parseFloat((arr.reduce((s, v) => s + v, 0) / arr.length).toFixed(1));
   const scent      = avg(ok.map((c) => c.similarity));
@@ -51,7 +57,7 @@ export function calcScores(muadilId, allComments) {
   const longevity  = avg(ok.map((c) => c.longevity));
   const overall    = parseFloat(((scent + projection + longevity) / 3).toFixed(1));
 
-  return { scent, projection, longevity, overall, count: ok.length };
+  return { scent, projection, longevity, overall, count: all.length };
 }
 
 // ── Tüm muadiller için skor hesabı (sıralama için) ───────────────────────────
@@ -68,7 +74,7 @@ export function calcAllMuadilScores(muadils, allComments) {
 
   for (const m of muadils) {
     const ok = allComments.filter(
-      (c) => c.muadilPerfumeId === m.id && c.status === 'approved'
+      (c) => c.muadilPerfumeId === m.id && c.status === 'approved' && isRated(c)
     );
     if (ok.length < MIN_REVIEWS) continue;
     const overall = ok.reduce((s, c) => s + (c.similarity + c.projection + c.longevity) / 3, 0) / ok.length;

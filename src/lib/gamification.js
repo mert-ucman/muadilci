@@ -1,11 +1,81 @@
 // Kullanıcı Çekme Planı — client tarafı yardımcılar (Faz 1)
 // Callable sarmalayıcılar + rozet/seviye tanımları + leaderboard URL'i.
 import { getFunctions, httpsCallable } from 'firebase/functions';
+import { doc, getDoc } from 'firebase/firestore';
+import { db, USE_EMULATORS } from '@/lib/firebase';
 
 const fns = getFunctions(undefined, 'us-central1');
 
 // Günlük giriş ödülü (sunucu idempotent: aynı gün ikinci çağrı puan vermez)
 export const claimDailyLoginFn = httpsCallable(fns, 'claimDailyLogin');
+
+// Değerlendirme silme talebi (önizleme → talep) ve mod/admin kararı
+export const previewReviewDeletionFn = httpsCallable(fns, 'previewReviewDeletion');
+export const requestReviewDeletionFn = httpsCallable(fns, 'requestReviewDeletion');
+export const resolveReviewDeletionFn = httpsCallable(fns, 'resolveReviewDeletion');
+
+// Admin Ekonomi sekmesi (Authenticator korumalı)
+export const economyAdminStateFn = httpsCallable(fns, 'economyAdminState');
+export const economyTotpBeginSetupFn = httpsCallable(fns, 'economyTotpBeginSetup');
+export const economyTotpConfirmSetupFn = httpsCallable(fns, 'economyTotpConfirmSetup');
+export const updateEconomyConfigFn = httpsCallable(fns, 'updateEconomyConfig');
+
+// ── Ekonomi değerleri ────────────────────────────────────────────────────────
+// Sunucudaki functions/gamification.js → ECON_DEFAULTS ile birebir aynı alanlar.
+// Gerçek değerler economyConfig/current belgesinden okunur (admin değiştirebilir);
+// burası yalnızca belge yokken / okunamazken kullanılan yedek.
+export const ECON_DEFAULTS = {
+  loginXp: 1, loginMp: 1,
+  fullXp: 5, fullMp: 2,
+  scoreOnlyXp: 3, scoreOnlyMp: 1,
+  textOnlyXp: 1, textOnlyMp: 0,
+  reviewDailyMpCap: 10,
+  codeCostMp: 100,
+};
+
+// Admin Ekonomi formu için izin verilen aralıklar (sunucudaki ECON_LIMITS ile aynı)
+export const ECON_LIMITS = {
+  loginXp: [0, 100], loginMp: [0, 100],
+  fullXp: [0, 100], fullMp: [0, 100],
+  scoreOnlyXp: [0, 100], scoreOnlyMp: [0, 100],
+  textOnlyXp: [0, 100], textOnlyMp: [0, 100],
+  reviewDailyMpCap: [0, 1000],
+  codeCostMp: [1, 100000],
+};
+
+// Ziyaretçi başına okuma olmasın diye yalnızca ihtiyaç anında (form/profil) ve
+// sekme başına bir kez okunur.
+let _econPromise = null;
+export function getEconomy() {
+  if (!_econPromise) {
+    _econPromise = getDoc(doc(db, 'economyConfig', 'current'))
+      .then((s) => {
+        const d = s.exists() ? s.data() : {};
+        const v = { ...ECON_DEFAULTS };
+        for (const k of Object.keys(ECON_DEFAULTS)) if (Number.isInteger(d[k])) v[k] = d[k];
+        return v;
+      })
+      .catch(() => { _econPromise = null; return { ...ECON_DEFAULTS }; });
+  }
+  return _econPromise;
+}
+// Admin kaydettikten sonra bir sonraki okumada tazelensin
+export function invalidateEconomy() { _econPromise = null; }
+
+// Değerlendirme türü: puan+yorum / sadece puan / sadece yorum
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+export const hasAllScores = (r) => isNum(r?.similarity) && isNum(r?.projection) && isNum(r?.longevity);
+export function reviewKind(r) {
+  const s = hasAllScores(r);
+  const t = typeof r?.text === 'string' && r.text.trim().length > 0;
+  return s && t ? 'full' : s ? 'scoreOnly' : t ? 'textOnly' : null;
+}
+export function rewardFor(econ, kind) {
+  if (!kind) return { xp: 0, mp: 0 };
+  return { xp: econ[`${kind}Xp`] || 0, mp: econ[`${kind}Mp`] || 0 };
+}
+// Biriken indirim kodu hakkı: her codeCostMp = 1 hak
+export const codeRights = (mp, econ = ECON_DEFAULTS) => Math.max(0, Math.floor((mp || 0) / econ.codeCostMp));
 
 // Europe/Istanbul "bugün" (YYYY-MM-DD) — yalnızca client tarafı guard içindir
 // (gerçek reset kararı sunucuda verilir).
@@ -113,6 +183,8 @@ export function levelFor(xp = 0) {
 }
 
 // ── Leaderboard statik JSON URL'i (katalog deseniyle aynı) ───────────────────
+// Emulator modunda dosya yerel Storage emulator'ından okunur
+const storageHost = USE_EMULATORS ? 'http://127.0.0.1:9199' : 'https://firebasestorage.googleapis.com';
 const catalogFileUrl = (name) =>
-  `https://firebasestorage.googleapis.com/v0/b/${import.meta.env.VITE_FIREBASE_STORAGE_BUCKET}/o/${encodeURIComponent(`catalog/${name}`)}?alt=media`;
+  `${storageHost}/v0/b/${import.meta.env.VITE_FIREBASE_STORAGE_BUCKET}/o/${encodeURIComponent(`catalog/${name}`)}?alt=media`;
 export const LEADERBOARD_URL = import.meta.env.PROD ? '/data/leaderboard.json' : catalogFileUrl('leaderboard.json');

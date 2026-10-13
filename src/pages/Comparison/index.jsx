@@ -3,7 +3,9 @@ import { useRouter } from '@/contexts/RouterContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
 import { useW } from '@/hooks/useW';
-import { calcScores } from '@/utils/scoring';
+import { calcScores, isRated } from '@/utils/scoring';
+import { getEconomy, ECON_DEFAULTS, rewardFor } from '@/lib/gamification';
+import { ReviewDeletionModal } from '@/components/shared/ReviewDeletionModal';
 import { containsProfanity, findProfanityMatches } from '@/utils/profanity';
 import { validateReviewText, REVIEW_MIN_LENGTH } from '@/utils/reviewValidation';
 import { Card, Select, SearchableSelect, Btn, ScoreBar } from '@/components/ui';
@@ -116,9 +118,15 @@ function ReviewText({ text }) {
 }
 
 function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOriginalDefault, onSubmit, onCancel, submitError, submitLoading }) {
-  const [cSim, setCSim] = useState(initialValues?.sim ?? 5);
-  const [cProj, setCProj] = useState(initialValues?.proj ?? 5);
-  const [cLon, setCLon] = useState(initialValues?.lon ?? 5);
+  // Puanlar BOŞ başlar (null = puan verilmedi). MP için üçü de verilmeli.
+  const [cSim, setCSim] = useState(initialValues?.sim ?? null);
+  const [cProj, setCProj] = useState(initialValues?.proj ?? null);
+  const [cLon, setCLon] = useState(initialValues?.lon ?? null);
+  const [econ, setEcon] = useState(ECON_DEFAULTS);
+  useEffect(() => { let alive = true; getEconomy().then((v) => { if (alive) setEcon(v); }); return () => { alive = false; }; }, []);
+  const [scoreError, setScoreError] = useState('');
+  // Eksik içerikle gönderimde "neyi kaybedeceğini" gösteren onay adımı
+  const [lossConfirm, setLossConfirm] = useState(null);   // null | 'textOnly' | 'scoreOnly'
   const [cText, setCText] = useState(initialValues?.text ?? '');
   const [cRecommend, setCRecommend] = useState(initialValues?.recommend ?? null);
   const [cBlindBuy, setCBlindBuy] = useState(initialValues?.blindBuy ?? null);
@@ -164,16 +172,26 @@ function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOrigin
 
   const textCheck = validateReviewText(cText);
 
-  const submit = () => {
+  const ratedCount = [cSim, cProj, cLon].filter((v) => v !== null).length;
+  const hasScores = ratedCount === 3;
+  const hasText = !!cText.trim();
+  const full = rewardFor(econ, 'full');
+
+  const submit = (confirmed = false) => {
     // Metin OPSİYONEL: yalnızca doluysa küfür + kalite (min 40) kontrolü uygulanır.
-    if (cText.trim()) {
+    if (hasText) {
       const matches = findProfanityMatches(cText);
       if (matches.length > 0) { setProfanityError(true); setProfanityMatches(matches); return; }
       if (!textCheck.ok) { setTextError(textCheck.reason); return; }
     }
-    // Zorunlu tek soru: orijinal kokuyu kokladın mı? (puanlar zaten hep set)
+    // Puanlar: ya üçü ya hiçbiri; puan ya da yorumdan en az biri şart
+    if (ratedCount > 0 && !hasScores) { setScoreError('Puan verirsen koku benzerliği, yayılım ve kalıcılığın üçünü de puanla.'); return; }
+    if (!hasScores && !hasText) { setScoreError('Puan ver ya da yorum yaz.'); return; }
     if (cOwnsOriginal === null) { setOwnsOriginalError(true); return; }
     if (hasPhoto && !cConsent) { setConsentError(true); return; }
+    // Eksik içerik → kaybı göster, onay iste
+    if (!confirmed && !(hasScores && hasText)) { setLossConfirm(hasScores ? 'scoreOnly' : 'textOnly'); return; }
+    setLossConfirm(null);
     onSubmit({
       similarity: cSim, projection: cProj, longevity: cLon, text: cText, recommend: cRecommend,
       blindBuy: cBlindBuy, ownsOriginal: cOwnsOriginal,
@@ -186,26 +204,40 @@ function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOrigin
     <div className="fade-in rounded-xl p-4 mb-[18px] relative" style={{ background: C.goldBg, border: `1px solid ${C.goldBorder}` }}>
       {isEditMode && <div className="text-[13px] font-bold mb-3" style={{ color: C.gold }}>Yorumunu Düzenle</div>}
       <div className="mb-3" style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '1fr 1fr 1fr', gap: '12px' }}>
-        {[['Benzerlik', cSim, setCSim], ['Yayılım', cProj, setCProj], ['Kalıcılık', cLon, setCLon]].map(([l, v, sv]) => (
-          <div key={l}>
-            <div className="flex justify-between mb-1">
-              <span className="text-[13px] text-(--color-text-mid)">{l}</span>
-              <span className="text-[13px] font-bold" style={{ color: C.gold }}>{v}/10</span>
+        {[['Koku benzerliği', cSim, setCSim], ['Yayılım', cProj, setCProj], ['Kalıcılık', cLon, setCLon]].map(([l, v, sv]) => {
+          // Boş (null) çubuğa dokunulduğu an değer alır — 5'e dokunmak da sayılsın
+          const touch = (e) => { if (v === null) sv(Number(e.currentTarget.value)); if (scoreError) setScoreError(''); setLossConfirm(null); };
+          return (
+            <div key={l}>
+              <div className="flex justify-between items-center mb-1 gap-2">
+                <span className="text-[13px] text-(--color-text-mid)">{l}</span>
+                {v === null
+                  ? <span className="text-[12px] font-semibold" style={{ color: C.textLight }}>Puan ver</span>
+                  : <span className="flex items-center gap-2">
+                      <span className="text-[13px] font-bold" style={{ color: C.gold }}>{v}/10</span>
+                      <button type="button" onClick={() => { sv(null); setLossConfirm(null); }} title="Puanı kaldır"
+                        className="bg-transparent border-none cursor-pointer p-0 text-[14px] leading-none" style={{ color: C.textLight, fontFamily: F }}>×</button>
+                    </span>}
+              </div>
+              <input type="range" min="1" max="10" value={v ?? 5}
+                onPointerDown={touch} onKeyDown={touch}
+                onChange={(e) => { sv(Number(e.target.value)); if (scoreError) setScoreError(''); setLossConfirm(null); }}
+                className="w-full" style={{ accentColor: C.gold, opacity: v === null ? 0.35 : 1 }} />
             </div>
-            <input type="range" min="1" max="10" value={v} onChange={(e) => sv(Number(e.target.value))} className="w-full" style={{ accentColor: C.gold }} />
-          </div>
-        ))}
+          );
+        })}
       </div>
+      {scoreError && <div className="text-[12px] font-semibold mb-2" style={{ color: C.red }}>{scoreError}</div>}
       <textarea
         value={cText}
-        onChange={(e) => { setCText(e.target.value); if (profanityError) { const m = findProfanityMatches(e.target.value); setProfanityError(m.length > 0); setProfanityMatches(m); } if (textError) setTextError(''); }}
+        onChange={(e) => { setCText(e.target.value); setLossConfirm(null); if (scoreError) setScoreError(''); if (profanityError) { const m = findProfanityMatches(e.target.value); setProfanityError(m.length > 0); setProfanityMatches(m); } if (textError) setTextError(''); }}
         placeholder="Bu muadili merak edenlere yol göster: orijinaline ne kadar yakın, nasıl kokuyor, ne zaman kullanılır? (opsiyonel)"
         rows={3}
         className="w-full rounded-lg px-3 py-[10px] text-[14px] outline-none resize-none box-border transition-[border-color] duration-200"
         style={{ border: `1px solid ${(profanityError || textError) ? C.red : C.border}`, color: C.text, background: C.card, marginBottom: (profanityError || textError) ? '6px' : '6px' }}
       />
       <div className="flex justify-between items-center gap-2 mb-3 text-[11px] flex-wrap">
-        <span style={{ color: C.textLight }}>Yorum opsiyonel — sadece puan verip geçebilirsin.</span>
+        <span style={{ color: C.textLight }}>MP kazanmak için üç puanı da ver ve yorum yaz.</span>
         {cText.trim().length > 0 && (
           <span style={{ color: cText.trim().length < REVIEW_MIN_LENGTH ? C.red : C.green }}>
             {cText.trim().length}/{REVIEW_MIN_LENGTH} karakter
@@ -289,16 +321,42 @@ function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOrigin
       <div className="text-[12px] text-(--color-text-mid) rounded-lg px-3 py-2 mb-2" style={{ background: C.blueBg, border: '1px solid #bfdbfe' }}>
         Verdiğiniz puanlar parfümün genel puan ortalamasına etki edecektir.
       </div>
-      {!isMod && !isAdmin && (
-        cText.trim()
-          ? <div className="text-[12px] mb-2" style={{ color: C.orange }}>Yorum yazdığın için değerlendirmen moderatör onayından sonra yayınlanacak.</div>
-          : <div className="text-[12px] mb-2" style={{ color: C.textMid }}>Sadece puan verdiğin için değerlendirmen anında yayınlanır; puanların genel ortalamaya birkaç dakika içinde yansır.</div>
-      )}
-      {!isMod && !isAdmin && <div className="text-[12px] mb-2" style={{ color: C.textMid }}>Yorumu düzenlemeniz için 5dk süreniz vardır.</div>}
+      <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: C.card, border: `1px solid ${C.goldBorder}`, color: C.textMid }}>
+        <div className="font-bold mb-1" style={{ color: C.gold }}>Kazanacakların</div>
+        <div>Puan + yorum: <b>{full.xp} XP + {full.mp} MP</b></div>
+        <div>Sadece puan: <b>{econ.scoreOnlyXp} XP + {econ.scoreOnlyMp} MP</b> · Sadece yorum: <b>{econ.textOnlyXp} XP{econ.textOnlyMp ? ` + ${econ.textOnlyMp} MP` : ''}</b></div>
+        <div className="mt-1" style={{ color: C.textLight }}>MP'nin tamamı için koku benzerliği, yayılım ve kalıcılık puanlarının üçünü de ver ve yorum yaz.</div>
+      </div>
+      {!isMod && !isAdmin && <div className="text-[12px] mb-2" style={{ color: C.orange }}>Değerlendirmen moderatör onayından sonra yayınlanacak.</div>}
+      {!isMod && !isAdmin && <div className="text-[12px] mb-2" style={{ color: C.textMid }}>Gönderdikten sonra 5 dk düzenleyebilirsin. Ödülün, değerlendirmen onaylanıp bu süre dolunca hesabına eklenir.</div>}
+      {lossConfirm && (() => {
+        const got = rewardFor(econ, lossConfirm);
+        const lostXp = Math.max(0, full.xp - got.xp);
+        const lostMp = Math.max(0, full.mp - got.mp);
+        const lost = [lostXp ? `${lostXp} XP` : null, lostMp ? `${lostMp} MP` : null].filter(Boolean).join(' ve ');
+        return (
+          <div className="rounded-lg px-3 py-3 mb-2 text-[13px]" style={{ background: C.orangeBg, border: '1px solid #f0c878', color: C.text }}>
+            <div className="font-bold mb-1" style={{ color: C.orange }}>
+              {lossConfirm === 'textOnly' && !got.mp
+                ? 'MP kazanamayacaksın, emin misin?'
+                : `${lost || 'Ödülün bir kısmını'} kazanamayacaksın, emin misin?`}
+            </div>
+            <div className="mb-2" style={{ color: C.textMid }}>
+              {lossConfirm === 'textOnly'
+                ? <>Puan vermediğin için yalnızca <b>{got.xp} XP{got.mp ? ` + ${got.mp} MP` : ''}</b> kazanırsın. Üç puanı da verirsen <b>{full.xp} XP + {full.mp} MP</b> kazanırsın.</>
+                : <>Yorum yazmadığın için <b>{got.xp} XP + {got.mp} MP</b> kazanırsın. Yorum da eklersen <b>{full.xp} XP + {full.mp} MP</b> kazanırsın.</>}
+            </div>
+            <div className="flex gap-2 justify-end flex-wrap">
+              <Btn variant="secondary" size="sm" onClick={() => setLossConfirm(null)}>{lossConfirm === 'textOnly' ? 'Puan ekle' : 'Yorum ekle'}</Btn>
+              <Btn variant="orange" size="sm" onClick={() => submit(true)} disabled={submitLoading}>Yine de gönder</Btn>
+            </div>
+          </div>
+        );
+      })()}
       {submitError && <div className="text-[13px] rounded-lg px-3 py-2 mb-2" style={{ color: C.red, background: '#fff5f5', border: '1px solid #fecaca' }}>{submitError}</div>}
       <div className="flex gap-2 justify-end">
         <Btn variant="secondary" size="sm" onClick={onCancel} disabled={submitLoading}>İptal</Btn>
-        <Btn size="sm" onClick={submit} disabled={submitLoading || (!!cText.trim() && (profanityError || !textCheck.ok))}>
+        <Btn size="sm" onClick={() => submit(false)} disabled={submitLoading || (!!cText.trim() && (profanityError || !textCheck.ok))}>
           {submitLoading
             ? <span className="flex items-center gap-2"><span className="w-[14px] h-[14px] rounded-full border-2 border-white/40 border-t-white animate-spin inline-block" />Gönderiliyor…</span>
             : (isEditMode ? 'Güncelle' : 'Gönder')}
@@ -371,6 +429,7 @@ export function ComparisonPage({ queryParams }) {
   const isUnverified = !!user && user.emailVerified === false && user.provider !== 'google.com' && user.role !== 'admin' && user.role !== 'moderator';
   const [submitLoading, setSubmitLoading] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletionReviewId, setDeletionReviewId] = useState(null);
   const [showScoreInfo, setShowScoreInfo] = useState(false);
   const [commentSortDir, setCommentSortDir] = useState('desc');
   const [commentFilter, setCommentFilter] = useState('all');
@@ -527,7 +586,7 @@ export function ComparisonPage({ queryParams }) {
         // Metinsiz (otomatik onaylı) → puan yansıma bilgisi; metinli → moderasyon bilgisi
         setPostSubmitMsg(result?.status === 'approved'
           ? { kind: 'approved', text: 'Değerlendirmen yayınlandı. Verdiğin puanlar genel ortalamaya birkaç dakika içinde yansıyacak.' }
-          : { kind: 'pending', text: 'Yorumun alındı ve moderatör onayından sonra yayınlanacak.' });
+          : { kind: 'pending', text: 'Değerlendirmen alındı ve moderatör onayından sonra yayınlanacak. 5 dk boyunca düzenleyebilirsin; ödülün, onay ve bu süre dolunca hesabına eklenir.' });
       }
       setShowCForm(false); setIsEditMode(false); setEditInitials(null);
     } catch (e) {
@@ -569,9 +628,10 @@ export function ComparisonPage({ queryParams }) {
   const openEditForm = () => {
     if (!userReview || !canEditReview) return;
     setEditInitials({
-      sim: userReview.similarity ?? 5,
-      proj: userReview.projection ?? 5,
-      lon: userReview.longevity ?? 5,
+      // Bekleyen güncelleme varsa onun puanları (null = puan verilmemiş olabilir)
+      sim: (userReview.pendingUpdate && 'similarity' in userReview.pendingUpdate ? userReview.pendingUpdate.similarity : userReview.similarity) ?? null,
+      proj: (userReview.pendingUpdate && 'projection' in userReview.pendingUpdate ? userReview.pendingUpdate.projection : userReview.projection) ?? null,
+      lon: (userReview.pendingUpdate && 'longevity' in userReview.pendingUpdate ? userReview.pendingUpdate.longevity : userReview.longevity) ?? null,
       text: userReview.pendingUpdate?.text ?? userReview.text ?? '',
       recommend: userReview.recommend ?? null,
       blindBuy: userReview.pendingUpdate?.blindBuy ?? userReview.blindBuy ?? null,
@@ -667,8 +727,18 @@ export function ComparisonPage({ queryParams }) {
               <div className="flex gap-[6px] items-center">
                 {c.status === 'pending' && <Badge color="orange">Bekliyor</Badge>}
                 {c.status === 'pending_update' && <Badge color="orange">Güncelleme Bekliyor</Badge>}
+                {c.deletionRequested && <Badge color="red">Silme Talebi Bekliyor</Badge>}
                 <span className="text-[11px] text-(--color-text-light)">{c.createdAt?.toDate?.()?.toLocaleDateString('tr-TR') || c.date || ''}</span>
-                {!isDeleted && user?.uid === c.userId && (
+                {/* Yayınlanmış değerlendirme → silme talebi (katkı geri alınır); bekleyen → doğrudan silinir */}
+                {!isDeleted && user?.uid === c.userId && c.status !== 'pending' && !c.deletionRequested && (
+                  <button onClick={() => setDeletionReviewId(c.id)}
+                    className="bg-transparent border-none cursor-pointer p-[2px] flex items-center opacity-60"
+                    style={{ color: C.textLight }}
+                    title="Silme talebi gönder">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+                  </button>
+                )}
+                {!isDeleted && user?.uid === c.userId && c.status === 'pending' && (
                   confirmDeleteId === c.id
                     ? <span className="flex gap-1 items-center">
                         <button onClick={async () => { await deleteComment(c.id); setConfirmDeleteId(null); setShowCForm(false); setIsEditMode(false); setEditInitials(null); }}
@@ -688,11 +758,17 @@ export function ComparisonPage({ queryParams }) {
               </div>
             </div>
             <div className="flex gap-[10px] mt-[3px] text-[12px] text-(--color-text-mid) flex-wrap items-center">
-              <span>Benzerlik <strong style={{ color: C.gold }}>{c.similarity}/10</strong></span>
-              <span>Yayılım <strong style={{ color: C.gold }}>{c.projection}/10</strong></span>
-              <span>Kalıcılık <strong style={{ color: C.gold }}>{c.longevity}/10</strong></span>
-              <span style={{ color: C.border }}>|</span>
-              <span>Puan <strong style={{ color: C.gold }}>{((c.similarity + c.projection + c.longevity) / 3).toFixed(1)}/10</strong></span>
+              {isRated(c) ? (
+                <>
+                  <span>Benzerlik <strong style={{ color: C.gold }}>{c.similarity}/10</strong></span>
+                  <span>Yayılım <strong style={{ color: C.gold }}>{c.projection}/10</strong></span>
+                  <span>Kalıcılık <strong style={{ color: C.gold }}>{c.longevity}/10</strong></span>
+                  <span style={{ color: C.border }}>|</span>
+                  <span>Puan <strong style={{ color: C.gold }}>{((c.similarity + c.projection + c.longevity) / 3).toFixed(1)}/10</strong></span>
+                </>
+              ) : (
+                <span className="italic" style={{ color: C.textLight }}>Puan verilmedi</span>
+              )}
               {c.recommend === true && (
                 <div className="inline-flex items-center justify-center gap-1 rounded-[20px] px-2 py-1 font-bold"
                   style={{ background: C.greenBg, border: `1px solid ${C.greenBorder}`, color: C.green }}>
@@ -1292,6 +1368,12 @@ export function ComparisonPage({ queryParams }) {
         />
       )}
       <AuthPromptModal open={authPromptOpen} onClose={() => setAuthPromptOpen(false)} />
+      <ReviewDeletionModal
+        open={!!deletionReviewId}
+        reviewId={deletionReviewId}
+        onClose={() => setDeletionReviewId(null)}
+        onRequested={() => setPostSubmitMsg({ kind: 'pending', text: 'Silme talebin alındı. Tutar bakiyenden ayrıldı; talep reddedilirse iade edilir.' })}
+      />
     </div>
   );
 }

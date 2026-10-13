@@ -71,10 +71,43 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // ── Ekonomi Ayarları (Faz 2 admin paneli; herkese açık okuma) ──────────
+    // ── Ekonomi Ayarları (herkese açık okuma) ──────────────────────────────
+    // Yazma yalnızca updateEconomyConfig fonksiyonuyla (Authenticator kodu
+    // sunucuda doğrulanır); admin bile client'tan doğrudan yazamaz.
+    // adminTotp (Authenticator sırları) ve economyConfigLog için kural YOK →
+    // client erişimi tamamen kapalı.
     match /economyConfig/{docId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if false;
+    }
+
+    // ── İndirim kuponları ─────────────────────────────────────────────────────
+    // Anlaşmalı firmalar herkese görünür. Firma kaydı ve kod havuzu (codes) yalnızca
+    // savePartnerCodes / deletePartnerCodes / claimCoupon fonksiyonlarıyla yazılır;
+    // kodları yalnızca admin okuyabilir.
+    match /partners/{partnerId} {
+      allow read: if true;
+      allow write: if false;
+      match /codes/{codeId} {
+        allow read: if isAdmin();
+        allow write: if false;
+      }
+    }
+    // Kullanıcının aldığı kuponlar ve "kod çalışmadı" talepleri: sahip + admin okur,
+    // yazma yalnızca claimCoupon / reportCouponCode / resolveCouponReport ile.
+    match /couponClaims/{claimId} {
+      allow read: if isAdmin() || (isAuth() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+    match /couponReports/{claimId} {
+      allow read: if isAdmin() || (isAuth() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // ── Değerlendirme silme talepleri (yalnız Cloud Functions yazar) ─────────
+    match /reviewDeletionRequests/{reviewId} {
+      allow read: if isMod() || (isAuth() && resource.data.userId == request.auth.uid);
+      allow write: if false;
     }
 
     // ── Usernames (benzersizlik için) ─────────────────────────────────────
@@ -125,6 +158,11 @@ service cloud.firestore {
       return resource.data.createdAt is timestamp
              && request.time < resource.data.createdAt + duration.value(5, 'm');
     }
+    // Ödül/silme alanları yalnızca sunucuda yazılır; sahip düzenlemesi bunlara dokunamaz.
+    function untouchedRewardFields() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['rewarded', 'rewardedXp', 'rewardedMp', 'rewardType', 'rewardedAt', 'deletionRequested', 'createdAt', 'userId']);
+    }
     match /reviews/{reviewId} {
       allow read: if true;
       // Oluşturma client'tan KAPALIDIR. Normal kullanıcı yorumları yalnızca
@@ -140,19 +178,27 @@ service cloud.firestore {
                          && resource.data.status == 'pending'
                          && request.resource.data.status == 'pending'
                          && validReviewLen(request.resource.data.text)
+                         && untouchedRewardFields()
                          && withinEditWindow())
                      || (isOwner(resource.data.userId)
                          && resource.data.status == 'approved'
                          && request.resource.data.status == 'pending_update'
                          && validReviewLen(request.resource.data.pendingUpdate.text)
+                         && untouchedRewardFields()
                          && withinEditWindow())
                      || (isOwner(resource.data.userId)
                          && resource.data.status == 'pending_update'
                          && request.resource.data.status == 'pending_update'
                          && validReviewLen(request.resource.data.pendingUpdate.text)
+                         && untouchedRewardFields()
                          && withinEditWindow())
                      || (isAuth() && resource.data.userId == request.auth.uid && request.resource.data.userId == 'deleted');
-      allow delete: if isMod() || isOwner(resource.data.userId);
+      // Sahip yalnızca henüz onaylanmamış (ödülsüz) değerlendirmesini doğrudan silebilir;
+      // yayınlanmış olanlar için silme talebi gönderir (requestReviewDeletion).
+      allow delete: if isMod()
+                     || (isOwner(resource.data.userId)
+                         && resource.data.status == 'pending'
+                         && resource.data.get('rewarded', false) != true);
     }
 
     // ── Rate Limits (sadece Cloud Functions / Admin SDK yazar) ──────────────

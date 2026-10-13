@@ -5,6 +5,8 @@ const { onMessagePublished } = require('firebase-functions/v2/pubsub');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
+// Modüler import: emulator'da admin.firestore.FieldValue proxy'si çalışmıyor
+const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { CloudBillingClient } = require('@google-cloud/billing');
@@ -17,12 +19,16 @@ admin.initializeApp();
 // rebuildLeaderboardCron, leaderboard (onRequest). admin.initializeApp'ten SONRA
 // require edilir; fonksiyonlar admin.firestore()'u yalnızca çalışma anında çağırır.
 Object.assign(exports, require('./gamification'));
+Object.assign(exports, require('./coupons'));
 
 // ── Maliyet tavanı ───────────────────────────────────────────────────────────
 // Tüm fonksiyonların aynı anda çalışabilecek örnek (instance) sayısını sınırlar.
 // Bir istek seli / maliyet DoS'unda fonksiyonlar sonsuza kadar ölçeklenip fatura
 // patlatamaz; bu sayının üstündeki eşzamanlı istekler kuyruğa alınır.
 setGlobalOptions({ maxInstances: 10 });
+
+// App Check yalnızca canlıda zorunlu; yerel emulator'da App Check token'ı üretilemez.
+const ENFORCE_APP_CHECK = process.env.FUNCTIONS_EMULATOR !== 'true';
 
 // IP hash'lemede kullanılacak sunucu sırrı (raw IP asla saklanmaz).
 // Deploy öncesi: firebase functions:secrets:set IP_HASH_SALT
@@ -155,7 +161,7 @@ async function purgeUserReviews(db, uid) {
   // Muadil sayaçlarını düşür (avg* dokunulmaz — mevcut adminDeleteReview ile aynı)
   await Promise.all([...perMuadil.entries()].map(([mId, n]) =>
     db.collection('muadils').doc(mId)
-      .update({ reviewCount: admin.firestore.FieldValue.increment(-n) })
+      .update({ reviewCount: FieldValue.increment(-n) })
       .catch(() => { /* muadil silinmiş olabilir */ })
   ));
 }
@@ -244,7 +250,7 @@ async function verifyPassword(apiKey, email, password) {
   return 'bad';                                  // INVALID_LOGIN_CREDENTIALS / INVALID_PASSWORD / EMAIL_NOT_FOUND
 }
 
-exports.resolveLoginEmail = onCall({ secrets: [WEB_API_KEY], region: 'us-central1', enforceAppCheck: true }, async (request) => {
+exports.resolveLoginEmail = onCall({ secrets: [WEB_API_KEY], region: 'us-central1', enforceAppCheck: ENFORCE_APP_CHECK }, async (request) => {
   const username = String(request.data?.username ?? '').toLowerCase().trim();
   const password = String(request.data?.password ?? '');
   if (!username || !password) {
@@ -317,6 +323,8 @@ const clampRating = (v) => {
   if (!Number.isFinite(n)) return 5;
   return Math.min(10, Math.max(1, n));
 };
+// Puan OPSİYONEL: boş (null/undefined/'') → null (puan verilmemiş), aksi halde 1–10.
+const optRating = (v) => (v === null || v === undefined || v === '' ? null : clampRating(v));
 
 // Raw IP yerine HMAC-SHA256(salt + günlük tarih, ip) saklanır → geri döndürülemez,
 // günlük salt rotasyonu ile uzun süreli takip de engellenir.
@@ -325,7 +333,7 @@ function hashIp(ip, salt) {
   return crypto.createHmac('sha256', `${salt}:${day}`).update(ip || 'unknown').digest('hex').slice(0, 32);
 }
 
-exports.submitReview = onCall({ secrets: [IP_HASH_SALT], region: 'us-central1', enforceAppCheck: true }, async (request) => {
+exports.submitReview = onCall({ secrets: [IP_HASH_SALT], region: 'us-central1', enforceAppCheck: ENFORCE_APP_CHECK }, async (request) => {
   const { auth, data, rawRequest } = request;
 
   // ── Kimlik ─────────────────────────────────────────────────────────────────
@@ -377,6 +385,18 @@ exports.submitReview = onCall({ secrets: [IP_HASH_SALT], region: 'us-central1', 
     if (!v.ok) throw new HttpsError('invalid-argument', v.reason);
   }
 
+  // ── Puanlar OPSİYONEL — ama ya üçü birden ya hiçbiri ───────────────────────
+  // (MP için benzerlik + yayılım + kalıcılık puanlarının üçü de verilmiş olmalı)
+  const ratings = [optRating(data?.similarity), optRating(data?.projection), optRating(data?.longevity)];
+  const ratedCount = ratings.filter((x) => x !== null).length;
+  if (ratedCount !== 0 && ratedCount !== 3) {
+    throw new HttpsError('invalid-argument', 'Puan verirsen benzerlik, yayılım ve kalıcılığın üçünü de puanlamalısın.');
+  }
+  const hasScores = ratedCount === 3;
+  if (!hasScores && !hasText) {
+    throw new HttpsError('invalid-argument', 'Puan vermeli ya da yorum yazmalısın.');
+  }
+
   // ── 2) IP + kullanıcı bazlı hız limiti (atomik transaction, race-safe) ─────
   const ip = (rawRequest?.ip || rawRequest?.headers?.['x-forwarded-for']?.split(',')[0] || '').trim();
   const ipHash = hashIp(ip, IP_HASH_SALT.value());
@@ -394,9 +414,9 @@ exports.submitReview = onCall({ secrets: [IP_HASH_SALT], region: 'us-central1', 
     : (userData.username ? `@${userData.username}` : (userData.name || 'Kullanıcı'));
 
   const sanitized = {
-    similarity: clampRating(data?.similarity),
-    projection: clampRating(data?.projection),
-    longevity:  clampRating(data?.longevity),
+    similarity: ratings[0],
+    projection: ratings[1],
+    longevity:  ratings[2],
     text: text.trim(),
     recommend: data?.recommend === true ? true : data?.recommend === false ? false : null,
     // Kör alışa uygunluk: evet/hayır/belirtilmemiş
@@ -422,6 +442,14 @@ exports.submitReview = onCall({ secrets: [IP_HASH_SALT], region: 'us-central1', 
     const ipWindowOpen = ipData && (now - (ipData.windowStart ?? 0) < IP_WINDOW_MS);
     let ipCount = ipWindowOpen ? (ipData.count ?? 0) : 0;
     let ipUids  = ipWindowOpen ? (ipData.uids ?? []) : [];
+    // Var olan değerlendirme bu yoldan YENİDEN gönderilemez (düzenleme 5 dk penceresiyle
+    // ayrı yoldan yapılır); aksi halde ödül/düzenleme süresi atlatılabilirdi. İstisna:
+    // reddedilmiş değerlendirme sıfırdan yeniden gönderilebilir.
+    const existingStatus = existingReview.exists ? existingReview.data().status : null;
+    if (existingReview.exists && existingStatus !== 'rejected' && !isStaff) {
+      throw new HttpsError('already-exists', 'Bu muadil için zaten bir değerlendirmen var.');
+    }
+    const isFresh = !existingReview.exists || existingStatus === 'rejected';
     const isNewReview = !existingReview.exists; // var olan yorumun güncellenmesi limiti yemesin
 
     // Kullanıcı penceresi
@@ -449,10 +477,9 @@ exports.submitReview = onCall({ secrets: [IP_HASH_SALT], region: 'us-central1', 
     }
 
     const abuseFlag = !!abuseReason;
-    // Otomatik onay: (a) staff yorumu, VEYA (b) metinsiz (sadece puan) değerlendirme —
-    // moderasyona düşecek serbest metin yoktur. Metin varsa insan onayı gerekir → pending.
-    // Abuse işaretliyse her durumda pending (şüpheli hacim → gözden geçirme şart).
-    const status = (!abuseFlag && (isStaff || !hasText)) ? 'approved' : 'pending';
+    // TÜM değerlendirmeler (sadece puan dahil) moderasyona gider; yalnızca staff'ın
+    // kendi değerlendirmesi otomatik onaylanır. Abuse işaretliyse her durumda pending.
+    const status = (!abuseFlag && isStaff) ? 'approved' : 'pending';
 
     // ── Yorum belgesini yaz (merge: var olanı güncellerken alanları koru) ──
     tx.set(reviewRef, {
@@ -468,19 +495,25 @@ exports.submitReview = onCall({ secrets: [IP_HASH_SALT], region: 'us-central1', 
       abuseFlag,
       abuseReason,
       ...sanitized,
-      ...(isNewReview ? { createdAt: admin.firestore.FieldValue.serverTimestamp() } : { updatedAt: admin.firestore.FieldValue.serverTimestamp() }),
+      // Ödül; onay + 5 dk düzenleme süresi dolunca verilir (bkz. gamification.js)
+      ...(isFresh ? { rewarded: false, deletionRequested: false } : {}),
+      ...(isFresh ? { createdAt: FieldValue.serverTimestamp() } : { updatedAt: FieldValue.serverTimestamp() }),
     }, { merge: true });
 
     // ── Muadil istatistikleri (Admin SDK ile — client yetkisi yok) ──
     if (isNewReview && muadilSnap.exists) {
       const m = muadilSnap.data();
       const n = (m.reviewCount ?? 0) + 1;
-      tx.update(muadilRef, {
-        reviewCount: n,
-        avgSimilarity: ((m.avgSimilarity ?? 0) * (n - 1) + sanitized.similarity) / n,
-        avgProjection: ((m.avgProjection ?? 0) * (n - 1) + sanitized.projection) / n,
-        avgLongevity:  ((m.avgLongevity  ?? 0) * (n - 1) + sanitized.longevity)  / n,
-      });
+      const patch = { reviewCount: n };
+      // Ortalamalar yalnızca puanlı değerlendirmelerden (puansız yorum ortalamaya katılmaz)
+      if (hasScores) {
+        const rn = (m.ratedCount ?? m.reviewCount ?? 0) + 1;
+        patch.ratedCount = rn;
+        patch.avgSimilarity = ((m.avgSimilarity ?? 0) * (rn - 1) + sanitized.similarity) / rn;
+        patch.avgProjection = ((m.avgProjection ?? 0) * (rn - 1) + sanitized.projection) / rn;
+        patch.avgLongevity  = ((m.avgLongevity  ?? 0) * (rn - 1) + sanitized.longevity)  / rn;
+      }
+      tx.update(muadilRef, patch);
     }
 
     // ── Hız limiti sayaçlarını güncelle ──
@@ -491,12 +524,12 @@ exports.submitReview = onCall({ secrets: [IP_HASH_SALT], region: 'us-central1', 
         count: ipCount + 1,
         uids: newUids,
         windowStart: ipWindowOpen ? (ipData.windowStart ?? now) : now,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
       tx.set(userRef, {
         count: userCount + 1,
         windowStart: userWindowOpen ? (urlData.windowStart ?? now) : now,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
     }
 
@@ -510,8 +543,8 @@ exports.submitReview = onCall({ secrets: [IP_HASH_SALT], region: 'us-central1', 
     try {
       await db.collection('users').doc(uid).set({
         ownedOriginals: sanitized.ownsOriginal
-          ? admin.firestore.FieldValue.arrayUnion(sanitized.targetPerfumeId)
-          : admin.firestore.FieldValue.arrayRemove(sanitized.targetPerfumeId),
+          ? FieldValue.arrayUnion(sanitized.targetPerfumeId)
+          : FieldValue.arrayRemove(sanitized.targetPerfumeId),
       }, { merge: true });
     } catch (e) {
       console.error('ownedOriginals güncellenemedi:', e);
@@ -528,7 +561,7 @@ exports.submitReview = onCall({ secrets: [IP_HASH_SALT], region: 'us-central1', 
         ipHash,                       // raw IP değil
         reason: result.abuseReason,
         muadilId,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
       });
     } catch (e) {
       console.error('abuseSignals yazılamadı:', e);
@@ -555,7 +588,7 @@ const REVIEWS_PATH = 'catalog/reviews.json';
 // Timestamp'ler client'taki cache formatıyla aynı şekilde ({_ts,s,n}) saklanır;
 // DataContext okurken bunları toDate'li objelere geri çevirir.
 const catalogJsonReplacer = (_k, v) => {
-  if (v instanceof admin.firestore.Timestamp) return { _ts: true, s: v.seconds, n: v.nanoseconds };
+  if (v instanceof Timestamp) return { _ts: true, s: v.seconds, n: v.nanoseconds };
   return v;
 };
 
@@ -615,7 +648,7 @@ async function saveCatalogFile(path, json) {
 const markDirty = (flagField, markField) => async () => {
   await admin.firestore().doc('catalogMeta/status').set({
     [flagField]: true,
-    [markField]: admin.firestore.FieldValue.serverTimestamp(),
+    [markField]: FieldValue.serverTimestamp(),
   }, { merge: true });
 };
 const markCatalogDirty = markDirty('dirty', 'markedAt');
@@ -648,7 +681,7 @@ async function rebuildIfDirty(meta, metaRef, { flagField, markField, path, rebui
     const markedNow = cur.exists ? (cur.data()[markField]?.toMillis?.() ?? 0) : 0;
     tx.set(metaRef, {
       [flagField]: markedNow > markedBefore,
-      builtAt: admin.firestore.FieldValue.serverTimestamp(),
+      builtAt: FieldValue.serverTimestamp(),
     }, { merge: true });
   });
 }

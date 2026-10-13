@@ -11,3 +11,8 @@ Thumbs.db
 skills-lock.json
 .firebase/
 serviceAccount.json
+
+# Firebase emulator (yerel test) sırları
+functions/.secret.local
+scripts/emulator/*.local.json
+scripts/backfill_rewards_preview.json

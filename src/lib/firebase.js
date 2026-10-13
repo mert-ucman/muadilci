@@ -1,9 +1,14 @@
 import { initializeApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
-import { getAuth, setPersistence, browserLocalPersistence } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
+import { getAuth, setPersistence, browserLocalPersistence, connectAuthEmulator } from 'firebase/auth';
+import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
+import { getStorage, connectStorageEmulator } from 'firebase/storage';
+import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 import { getAnalytics } from 'firebase/analytics';
+
+// Yerel test: .env.local → VITE_USE_EMULATORS=true ise site CANLI Firebase yerine
+// bilgisayardaki emulator'lara bağlanır (firebase emulators:start). Yalnızca DEV'de.
+export const USE_EMULATORS = import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === 'true';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -31,7 +36,8 @@ if (import.meta.env.DEV) {
 }
 
 const appCheckSiteKey = import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY;
-if (appCheckSiteKey) {
+// Emulator'da App Check kullanılmaz (emulator token doğrulamaz)
+if (appCheckSiteKey && !USE_EMULATORS) {
   initializeAppCheck(app, {
     provider: new ReCaptchaV3Provider(appCheckSiteKey),
     isTokenAutoRefreshEnabled: true,
@@ -48,3 +54,12 @@ setPersistence(auth, browserLocalPersistence);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
 export const analytics = getAnalytics(app);
+
+if (USE_EMULATORS) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectStorageEmulator(storage, '127.0.0.1', 9199);
+  // Tüm callable'lar getFunctions(undefined, 'us-central1') ile aynı örneği kullanır
+  connectFunctionsEmulator(getFunctions(app, 'us-central1'), '127.0.0.1', 5001);
+  console.info('[Firebase] EMULATOR modu — canlı veriye bağlanılmıyor.');
+}

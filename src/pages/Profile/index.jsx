@@ -10,8 +10,13 @@ import { Card, Badge, Btn, Input, Modal } from '@/components/ui';
 import { C, F, FH } from '@/constants/theme';
 import { useSeo } from '@/lib/seo';
 import { BadgeCollection, LevelLadder, BadgeMedal } from '@/components/shared/Badges';
-import { levelFor, BADGE_ORDER, BADGES } from '@/lib/gamification';
+import { levelFor, BADGE_ORDER, BADGES, getEconomy, ECON_DEFAULTS, codeRights } from '@/lib/gamification';
+import { isRated } from '@/utils/scoring';
+import { ReviewDeletionModal } from '@/components/shared/ReviewDeletionModal';
 import { ListsTab } from './ListsTab';
+import { CouponsTab } from './CouponsTab';
+import { RequestsTab } from './RequestsTab';
+import { CouponModal } from '@/components/shared/CouponModal';
 import { Sparkles, Gem, ShieldCheck, Crown, User, LogOut, Star, MessageSquare, Heart, ListChecks, Share, Calendar, Check, Trophy, UserRound, X, MoreVertical, Pencil, Mail, Globe, IdCard, Share2 } from 'lucide-react';
 
 function getCroppedImg(src, pixelCrop, outputSize = 300) {
@@ -45,6 +50,8 @@ const TABS = [
   { k: 'favorites', l: 'Favorilerim' },
   { k: 'reviews', l: 'Yorumlarım' },
   { k: 'lists', l: 'Listelerim' },
+  { k: 'coupons', l: 'Kuponlarım' },
+  { k: 'requests', l: 'Taleplerim' },
 ];
 const TAB_ICONS = { info: UserRound, achievements: Trophy, favorites: Heart, reviews: MessageSquare, lists: ListChecks };
 
@@ -413,13 +420,13 @@ function SocialMediaCard({ user, onSave }) {
 
 export function ProfilePage({ queryParams }) {
   useSeo({ title: 'Profilim', noindex: true });
-  const { user, logout, deleteAccount, updateProfilePhoto, deleteProfilePhoto, checkUsername, updateUsername } = useAuth();
+  const { user, logout, deleteAccount, updateProfilePhoto, deleteProfilePhoto, checkUsername, updateUsername, sendVerificationEmail, reloadUser } = useAuth();
 
   const { navigate } = useRouter();
   const { w, sm, xs } = useW();
   const { comments, perfumes, muadilPerfumes, brands, noImageUrl, updateUser, getUserFavoriteBrands, toggleBrandFavorite, getUserFavoritePerfumes, togglePerfumeFavorite, getUserFavoriteMuadils, toggleMuadilFavorite, getUserFavoriteComps, toggleCompFavorite, deleteComment } = useData();
 
-  const tabInit = ['achievements', 'favorites', 'reviews', 'lists'].includes(queryParams?.tab) ? queryParams.tab : 'info';
+  const tabInit = ['achievements', 'favorites', 'reviews', 'lists', 'coupons', 'requests'].includes(queryParams?.tab) ? queryParams.tab : 'info';
   const [tab, setTab] = useState(tabInit);
   const [tabMenuOpen, setTabMenuOpen] = useState(false);
   const tabMenuRef = useRef(null);
@@ -436,6 +443,39 @@ export function ProfilePage({ queryParams }) {
   const unDebounce = useRef(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState(null);
+  const [deletionReviewId, setDeletionReviewId] = useState(null);
+  const [couponOpen, setCouponOpen] = useState(false);
+  // Kupon alacak kadar MP'si olan ama e-postasını doğrulamamış kullanıcı: kupon ekranı
+  // yerine doğrulama uyarısı (sunucu da claimCoupon'da email_verified şartı arar)
+  const [verifyWarn, setVerifyWarn] = useState(false);
+  const [verifyState, setVerifyState] = useState({ sending: false, checking: false, msg: '', ok: false });
+  const needsEmailVerify = user?.emailVerified === false && user?.provider !== 'google.com';
+  const openCoupons = () => {
+    if (needsEmailVerify && (user?.mp || 0) >= econ.codeCostMp) { setVerifyState({ sending: false, checking: false, msg: '', ok: false }); setVerifyWarn(true); }
+    else setCouponOpen(true);
+  };
+  const resendVerify = async () => {
+    setVerifyState((s) => ({ ...s, sending: true, msg: '' }));
+    try {
+      await sendVerificationEmail();
+      setVerifyState((s) => ({ ...s, sending: false, ok: true, msg: 'Doğrulama e-postası gönderildi. Gelen kutunu (ve spam klasörünü) kontrol et.' }));
+    } catch (e) {
+      setVerifyState((s) => ({ ...s, sending: false, ok: false, msg: e?.code === 'auth/too-many-requests' ? 'Çok fazla istek gönderildi. Birkaç dakika sonra tekrar dene.' : 'E-posta gönderilemedi. Lütfen tekrar dene.' }));
+    }
+  };
+  const checkVerified = async () => {
+    setVerifyState((s) => ({ ...s, checking: true, msg: '' }));
+    try {
+      if (await reloadUser()) { setVerifyWarn(false); setCouponOpen(true); return; }
+      setVerifyState((s) => ({ ...s, ok: false, msg: 'E-posta adresin henüz doğrulanmamış görünüyor.' }));
+    } catch {
+      setVerifyState((s) => ({ ...s, ok: false, msg: 'Kontrol edilemedi. Lütfen tekrar dene.' }));
+    } finally {
+      setVerifyState((s) => ({ ...s, checking: false }));
+    }
+  };
+  const [econ, setEcon] = useState(ECON_DEFAULTS);
+  useEffect(() => { let alive = true; getEconomy().then((v) => { if (alive) setEcon(v); }); return () => { alive = false; }; }, []);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteErr, setDeleteErr] = useState('');
   const deletePassRef = useRef(null);
@@ -1114,13 +1154,21 @@ export function ProfilePage({ queryParams }) {
                       </div>
                     </div>
                     <div className="text-right text-[12px] font-semibold" style={{ color: C.textMid, maxWidth: '52%' }}>
-                      {(user.mp || 0) >= 100
-                        ? 'İndirim kodu için yeterli puan birikti. Kod alma yakında açılıyor.'
-                        : `İndirim kodu için ${100 - (user.mp || 0)} MP kaldı`}
+                      <div>{econ.codeCostMp} MP = 1 İndirim Kodu Hakkı</div>
+                      <div className="mt-[2px]" style={{ color: codeRights(user.mp, econ) > 0 ? C.green : C.textLight }}>
+                        {codeRights(user.mp, econ) > 0
+                          ? `${codeRights(user.mp, econ)} indirim kodu hakkın var`
+                          : 'Henüz indirim kodu hakkın yok'}
+                      </div>
                     </div>
                   </div>
+                  {/* Bir sonraki hakka ilerleme */}
                   <div className="h-[8px] rounded-full overflow-hidden mt-3" style={{ background: 'rgba(255,255,255,.7)' }}>
-                    <div style={{ width: `${Math.min(100, user.mp || 0)}%`, height: '100%', background: `linear-gradient(90deg,${C.green},#3fae68)`, transition: 'width .4s ease' }} />
+                    <div style={{ width: `${Math.round((Math.max(0, user.mp || 0) % econ.codeCostMp) / econ.codeCostMp * 100)}%`, height: '100%', background: `linear-gradient(90deg,${C.green},#3fae68)`, transition: 'width .4s ease' }} />
+                  </div>
+                  {/* Her zaman aktif: MP yetersiz olsa da anlaşmalı firmalar görülebilir */}
+                  <div className="flex mt-4">
+                    <Btn onClick={openCoupons} style={{ flex: 1, justifyContent: 'center' }}>Kupon Al</Btn>
                   </div>
                 </div>
 
@@ -1313,6 +1361,7 @@ export function ProfilePage({ queryParams }) {
 
           return (
             <div className="flex flex-col gap-3">
+              <ReviewDeletionModal open={!!deletionReviewId} reviewId={deletionReviewId} onClose={() => setDeletionReviewId(null)} />
               {myComments.length > 0 && (
                 <div className="mb-1"><Input placeholder="Yorumlarımda ara (parfüm, marka, yorum metni)…" value={reviewSearch} onChange={(e) => setReviewSearch(e.target.value)} /></div>
               )}
@@ -1327,8 +1376,18 @@ export function ProfilePage({ queryParams }) {
                     <span className="font-bold text-(--color-navy) text-[15px] flex-1 min-w-0">{mp ? `${mp.brandName} — ${mp.name}` : 'Parfüm'}</span>
                     <div className="flex gap-2 items-center shrink-0">
                       <Badge color={c.status === 'approved' ? 'green' : 'orange'}>{c.status === 'approved' ? 'Yayında' : 'Onay Bekliyor'}</Badge>
+                      {c.deletionRequested && <Badge color="red">Silme Talebi Bekliyor</Badge>}
                       <span className="text-xs text-(--color-text-light)">{c.date}</span>
-                      {confirmDeleteCommentId === c.id
+                      {/* Yayınlanmış → silme talebi; onay bekleyen → doğrudan silinir */}
+                      {c.status !== 'pending'
+                        ? (!c.deletionRequested && (
+                            <button onClick={(e) => { e.stopPropagation(); setDeletionReviewId(c.id); }}
+                              className="bg-transparent border-0 cursor-pointer p-[2px] text-(--color-text-light) flex items-center opacity-60"
+                              title="Silme talebi gönder">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+                            </button>
+                          ))
+                        : confirmDeleteCommentId === c.id
                         ? <span className="flex gap-1 items-center">
                             <button onClick={async (e) => { e.stopPropagation(); await deleteComment(c.id); setConfirmDeleteCommentId(null); }}
                               className="text-[11px] font-bold text-white bg-[#e53e3e] border-0 rounded-[5px] px-2 py-[2px] cursor-pointer"
@@ -1346,9 +1405,13 @@ export function ProfilePage({ queryParams }) {
                     </div>
                   </div>
                   <div className="flex gap-[10px] text-xs text-(--color-text-mid) mb-2 flex-wrap">
-                    <span>Benzerlik <strong style={{ color: C.gold }}>{c.similarity}/10</strong></span>
-                    <span>Yayılım <strong style={{ color: C.gold }}>{c.projection}/10</strong></span>
-                    <span>Kalıcılık <strong style={{ color: C.gold }}>{c.longevity}/10</strong></span>
+                    {isRated(c) ? (
+                      <>
+                        <span>Benzerlik <strong style={{ color: C.gold }}>{c.similarity}/10</strong></span>
+                        <span>Yayılım <strong style={{ color: C.gold }}>{c.projection}/10</strong></span>
+                        <span>Kalıcılık <strong style={{ color: C.gold }}>{c.longevity}/10</strong></span>
+                      </>
+                    ) : <span className="italic text-(--color-text-light)">Puan verilmedi</span>}
                   </div>
                   <p className="text-sm text-(--color-text) leading-[1.6]">{c.text}</p>
                 </Card>
@@ -1361,6 +1424,38 @@ export function ProfilePage({ queryParams }) {
             </div>
           );
         })()}
+        {tab === 'coupons' && (
+          <CouponsTab userId={user.uid} sm={sm} onOpenCouponModal={openCoupons} onShowRequests={() => setTab('requests')} />
+        )}
+        {tab === 'requests' && <RequestsTab userId={user.uid} sm={sm} />}
+        <Modal open={verifyWarn} onClose={() => setVerifyWarn(false)} title="Hesabını doğrula" width="440px">
+          <div style={{ fontFamily: F }}>
+            <p className="text-[14px] mt-0 mb-2" style={{ color: C.text }}>
+              Kuponlarını kullanmak için hesabını doğrula.
+            </p>
+            <p className="text-[13px] mt-0 mb-4" style={{ color: C.textMid }}>
+              <b>{user.email}</b> adresine gönderdiğimiz bağlantıya tıkla, ardından "Doğruladım"a bas.
+            </p>
+            {verifyState.msg && (
+              <div className="text-[12px] font-semibold mb-3" style={{ color: verifyState.ok ? C.green : C.red }}>{verifyState.msg}</div>
+            )}
+            <div className="flex gap-2 justify-end flex-wrap">
+              <Btn variant="secondary" size="sm" disabled={verifyState.sending} onClick={resendVerify}>
+                {verifyState.sending ? 'Gönderiliyor…' : 'E-postayı tekrar gönder'}
+              </Btn>
+              <Btn size="sm" disabled={verifyState.checking} onClick={checkVerified}>
+                {verifyState.checking ? 'Kontrol ediliyor…' : 'Doğruladım'}
+              </Btn>
+            </div>
+          </div>
+        </Modal>
+        <CouponModal
+          open={couponOpen}
+          onClose={() => setCouponOpen(false)}
+          mp={user.mp || 0}
+          econ={econ}
+          onShowCoupons={() => setTab('coupons')}
+        />
         {tab === 'lists' && (
           <ListsTab
             userId={user.uid}

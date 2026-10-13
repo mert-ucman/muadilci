@@ -62,6 +62,16 @@ service firebase.storage {
       allow delete: if request.auth != null && request.auth.uid == userId;
     }
 
+    // "Kod çalışmadı" talebi kanıt görselleri — GİZLİ: yalnızca sahip ve admin görür.
+    // Client WebP'ye sıkıştırır; 2MB üst sınır.
+    match /couponReports/{userId}/{allPaths=**} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == userId);
+      allow write: if request.auth != null && request.auth.uid == userId
+                   && request.resource.size < 2 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+      allow delete: if isAdmin();
+    }
+
     // Yorumlara eklenen kullanıcı parfüm fotoğrafları — sahip yükler, admin de silebilir
     match /reviews/{userId}/{allPaths=**} {
       allow read: if true;

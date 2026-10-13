@@ -444,6 +444,9 @@ export function AuthProvider({ children }) {
     await currentUser.reload();
     const verified = auth.currentUser.emailVerified;
     if (verified) {
+      // ID token'ı yenile: sunucu (ör. claimCoupon) email_verified'ı token'dan okur;
+      // yenilenmezse doğrulamadan sonra da eski "doğrulanmamış" token gider.
+      try { await auth.currentUser.getIdToken(true); } catch { /* bir sonraki yenilemede düzelir */ }
       setUser((prev) => ({ ...prev, emailVerified: true }));
     }
     return verified;

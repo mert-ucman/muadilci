@@ -3,7 +3,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from '@/contexts/RouterContext';
 import { useData } from '@/contexts/DataContext';
 import { useW } from '@/hooks/useW';
-import { calcScores } from '@/utils/scoring';
+import { calcScores, isRated } from '@/utils/scoring';
 import { slugify } from '@/utils/strings';
 import { Card, Badge, Btn, Modal, Input, Select, Textarea, TableScrollHint, SearchableSelect } from '@/components/ui';
 import { GenderBadge } from '@/components/shared';
@@ -13,10 +13,12 @@ import { db } from '@/lib/firebase';
 import { ActivityTab } from './ActivityTab';
 import { BrandProfilesTab } from './BrandProfilesTab';
 import { SecurityTab } from './SecurityTab';
+import { EconomyTab } from './EconomyTab';
+import { PartnersTab, CouponReportsTab } from './CouponsAdminTabs';
 import { collection, query, where, getDocs, writeBatch, doc } from 'firebase/firestore';
 import { useSeo } from '@/lib/seo';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faUsers, faFlask, faStar, faCommentDots, faGauge, faBuilding, faSprayCan, faImages, faImage, faCodeMerge, faClockRotateLeft, faComments, faChevronUp, faChevronDown, faDownload, faTable, faFilePdf, faFile, faPalette, faShieldHalved, faTriangleExclamation, faSignature } from '@fortawesome/free-solid-svg-icons';
+import { faUsers, faFlask, faStar, faCommentDots, faGauge, faBuilding, faSprayCan, faImages, faImage, faCodeMerge, faClockRotateLeft, faComments, faChevronUp, faChevronDown, faDownload, faTable, faFilePdf, faFile, faPalette, faShieldHalved, faTriangleExclamation, faSignature, faCoins, faHandshake, faTicket } from '@fortawesome/free-solid-svg-icons';
 import Cropper from 'react-easy-crop';
 
 const RL = { admin: 'Admin', moderator: 'Moderatör', user: 'Üye' };
@@ -128,6 +130,9 @@ const TABS = [
   { k: 'footer-logo',    l: 'Footer Logo',        icon: faSignature },
   { k: 'merge-perfumes',  l: 'Parfüm Birleştir',  icon: faCodeMerge },
   { k: 'activity',        l: 'Hareketler',         icon: faClockRotateLeft },
+  { k: 'economy',         l: 'Ekonomi',            icon: faCoins },
+  { k: 'partners',        l: 'Anlaşmalı Firmalar', icon: faHandshake },
+  { k: 'coupon-reports',  l: 'Kupon Talepleri',    icon: faTicket },
   { k: 'security',        l: 'Güvenlik',           icon: faShieldHalved },
 ];
 
@@ -2167,7 +2172,11 @@ export function AdminPanel() {
   const { brands, perfumes, muadilPerfumes, users, comments, addBrand, updateUser, deleteUser, addPerfume, updatePerfume, deletePerfume, addMuadil, updateMuadil, deleteMuadil, updateBrand, deleteBrand, fetchReviewsByDateRange, adminDeleteReviews, sliderImages, addSliderImage, removeSliderImage, updateSliderImage, reorderSliderImages, MAX_SLIDER, MAX_SIZE_MB, faviconUrl, updateFavicon, logoUrl, updateLogo, footerLogoUrl, updateFooterLogo, globalBrandHeaders, updateBrandGlobalHeader, refreshPerfumes, refreshMuadils, landingImages, updateLandingImage } = useData();
 
   const { sm, xs } = useW();
-  const [tab, setTabRaw] = useState('dashboard');
+  // /admin?tab=… ile doğrudan bir sekmeye gelinebilir (ör. bildirimden Kupon Talepleri)
+  const [tab, setTabRaw] = useState(() => {
+    const q = new URLSearchParams(window.location.search).get('tab');
+    return TABS.some((t) => t.k === q) ? q : 'dashboard';
+  });
   const [tabDropOpen, setTabDropOpen] = useState(false);
   const [openActionId, setOpenActionId] = useState(null);
   const [uam, setUam] = useState({ open: false, user: null, step: 'actions', action: null, loading: false, error: '' });
@@ -2346,13 +2355,14 @@ export function AdminPanel() {
 
   const baseMuadil = useMemo(() =>
     muadilPerfumes.map((m) => {
-      const ok = commentsByMuadil[m.id] || [];
-      if (!ok.length) return { ...m, overall: -1, commentCount: 0 };
+      const all = commentsByMuadil[m.id] || [];
+      const ok = all.filter(isRated);
+      if (!ok.length) return { ...m, overall: -1, commentCount: all.length };
       const avg = (arr) => parseFloat((arr.reduce((s, v) => s + v, 0) / arr.length).toFixed(1));
       const scent = avg(ok.map((c) => c.similarity));
       const projection = avg(ok.map((c) => c.projection));
       const longevity = avg(ok.map((c) => c.longevity));
-      return { ...m, overall: parseFloat(((scent + projection + longevity) / 3).toFixed(1)), commentCount: ok.length };
+      return { ...m, overall: parseFloat(((scent + projection + longevity) / 3).toFixed(1)), commentCount: all.length };
     }),
   [muadilPerfumes, commentsByMuadil]);
 
@@ -3359,6 +3369,9 @@ export function AdminPanel() {
 
         {tab === 'activity' && <ActivityTab />}
         {tab === 'security' && <SecurityTab />}
+        {tab === 'economy' && <EconomyTab />}
+        {tab === 'partners' && <PartnersTab />}
+        {tab === 'coupon-reports' && <CouponReportsTab />}
 
         {tab === 'merge-perfumes' && (
           <MergePerfumesTab

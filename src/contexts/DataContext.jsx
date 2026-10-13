@@ -5,7 +5,7 @@ import {
   increment, writeBatch, where, arrayUnion, arrayRemove, limit,
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { db } from '@/lib/firebase';
+import { db, USE_EMULATORS } from '@/lib/firebase';
 import { deleteImageByUrl } from '@/lib/storage';
 import { useAuth } from './AuthContext';
 import { useRouter } from './RouterContext';
@@ -59,8 +59,9 @@ const catalogFileUrl = (name) =>
 // PROD'da katalog Hosting CDN arkasından (/data/*) servis edilir: edge-cache'li,
 // same-origin (CORS gerekmez) ve maliyet-DoS'a dayanıklı. DEV'de lokal Hosting
 // olmadığından doğrudan Storage URL'i kullanılır (bkz. functions → exports.catalog).
-const CATALOG_URL = import.meta.env.PROD ? '/data/catalog.json' : catalogFileUrl('catalog.json');
-const REVIEWS_URL = import.meta.env.PROD ? '/data/reviews.json' : catalogFileUrl('reviews.json');
+// Emulator modunda statik dosya yok → doğrudan (yerel) Firestore'dan okunur (fallback yolu)
+const CATALOG_URL = USE_EMULATORS ? null : import.meta.env.PROD ? '/data/catalog.json' : catalogFileUrl('catalog.json');
+const REVIEWS_URL = USE_EMULATORS ? null : import.meta.env.PROD ? '/data/reviews.json' : catalogFileUrl('reviews.json');
 
 function cacheWrite(key, data) {
   try {
@@ -129,6 +130,7 @@ export function DataProvider({ children }) {
 
     (async () => {
       try {
+        if (!CATALOG_URL) throw new Error('catalog: emulator');
         const res = await fetch(CATALOG_URL);
         if (!res.ok) throw new Error(`catalog ${res.status}`);
         const catalog = JSON.parse(await res.text(), tsReviver);
@@ -175,6 +177,7 @@ export function DataProvider({ children }) {
     let cancelled = false;
     (async () => {
       try {
+        if (!REVIEWS_URL) throw new Error('reviews: emulator');
         const res = await fetch(REVIEWS_URL);
         if (!res.ok) throw new Error(`reviews ${res.status}`);
         const data = JSON.parse(await res.text(), tsReviver);

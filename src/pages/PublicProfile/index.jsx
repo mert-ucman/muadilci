@@ -264,8 +264,12 @@ export function PublicProfilePage({ params, queryParams }) {
                     </div>
                     <div className="text-xs text-(--color-text-light) mb-2">→ {muadil.targetBrandName} {muadil.targetPerfumeName}</div>
                     <div className="flex gap-[10px] text-xs text-(--color-text-mid)">
-                      <span>Benzerlik <strong style={{ color: C.gold }}>{c.similarity}/10</strong></span>
-                      <span>Kalıcılık <strong style={{ color: C.gold }}>{c.longevity}/10</strong></span>
+                      {typeof c.similarity === 'number' ? (
+                        <>
+                          <span>Benzerlik <strong style={{ color: C.gold }}>{c.similarity}/10</strong></span>
+                          <span>Kalıcılık <strong style={{ color: C.gold }}>{c.longevity}/10</strong></span>
+                        </>
+                      ) : <span className="italic">Puan verilmedi</span>}
                     </div>
                   </Card>
                 );
