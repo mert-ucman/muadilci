@@ -17,7 +17,7 @@ import { ListsTab } from './ListsTab';
 import { CouponsTab } from './CouponsTab';
 import { RequestsTab } from './RequestsTab';
 import { CouponModal } from '@/components/shared/CouponModal';
-import { Sparkles, Gem, ShieldCheck, Crown, User, LogOut, Star, MessageSquare, Heart, ListChecks, Share, Calendar, Check, Trophy, UserRound, X, MoreVertical, Pencil, Mail, Globe, IdCard, Share2 } from 'lucide-react';
+import { Sparkles, Gem, ShieldCheck, Crown, User, LogOut, Star, MessageSquare, Heart, ListChecks, Share, Calendar, Check, Trophy, UserRound, X, MoreVertical, Pencil, Mail, Globe, IdCard, Share2, Ticket, Inbox } from 'lucide-react';
 
 function getCroppedImg(src, pixelCrop, outputSize = 300) {
   return new Promise((resolve, reject) => {
@@ -53,7 +53,7 @@ const TABS = [
   { k: 'coupons', l: 'Kuponlarım' },
   { k: 'requests', l: 'Taleplerim' },
 ];
-const TAB_ICONS = { info: UserRound, achievements: Trophy, favorites: Heart, reviews: MessageSquare, lists: ListChecks };
+const TAB_ICONS = { info: UserRound, achievements: Trophy, favorites: Heart, reviews: MessageSquare, lists: ListChecks, coupons: Ticket, requests: Inbox };
 
 // ── Profil başlığı bileşenleri (koyu zemin) ──────────────────────────────────
 // Lucide ikonları — StatTile/RolePill API'siyle uyumlu sarmalayıcılar (c = renk, s = boyut)
@@ -1036,7 +1036,7 @@ export function ProfilePage({ queryParams }) {
                   return (
                     <button key={k} onClick={() => setTab(k)}
                       style={{ display: 'flex', alignItems: 'center', gap: '11px', width: '100%', textAlign: 'left', padding: '11px 13px', borderRadius: '11px', border: 'none', cursor: 'pointer', fontFamily: F, fontSize: '14px', fontWeight: active ? 700 : 600, background: active ? C.goldBg : 'transparent', color: active ? C.goldDeep : C.textMid, transition: 'background .15s, color .15s' }}>
-                      <Icon size={18} strokeWidth={active ? 2.4 : 2} color={active ? C.gold : C.textLight} />
+                      {Icon && <Icon size={18} strokeWidth={active ? 2.4 : 2} color={active ? C.gold : C.textLight} />}
                       {l}
                     </button>
                   );
@@ -1376,17 +1376,16 @@ export function ProfilePage({ queryParams }) {
                     <span className="font-bold text-(--color-navy) text-[15px] flex-1 min-w-0">{mp ? `${mp.brandName} — ${mp.name}` : 'Parfüm'}</span>
                     <div className="flex gap-2 items-center shrink-0">
                       <Badge color={c.status === 'approved' ? 'green' : 'orange'}>{c.status === 'approved' ? 'Yayında' : 'Onay Bekliyor'}</Badge>
-                      {c.deletionRequested && <Badge color="red">Silme Talebi Bekliyor</Badge>}
                       <span className="text-xs text-(--color-text-light)">{c.date}</span>
-                      {/* Yayınlanmış → silme talebi; onay bekleyen → doğrudan silinir */}
+                      {/* Yayınlanmış → önce ne düşüleceği gösterilir; onay bekleyen → hızlı onayla silinir */}
                       {c.status !== 'pending'
-                        ? (!c.deletionRequested && (
+                        ? (
                             <button onClick={(e) => { e.stopPropagation(); setDeletionReviewId(c.id); }}
                               className="bg-transparent border-0 cursor-pointer p-[2px] text-(--color-text-light) flex items-center opacity-60"
-                              title="Silme talebi gönder">
+                              title="Değerlendirmeyi sil">
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
                             </button>
-                          ))
+                          )
                         : confirmDeleteCommentId === c.id
                         ? <span className="flex gap-1 items-center">
                             <button onClick={async (e) => { e.stopPropagation(); await deleteComment(c.id); setConfirmDeleteCommentId(null); }}

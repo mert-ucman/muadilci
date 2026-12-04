@@ -104,10 +104,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // ── Değerlendirme silme talepleri (yalnız Cloud Functions yazar) ─────────
-    match /reviewDeletionRequests/{reviewId} {
-      allow read: if isMod() || (isAuth() && resource.data.userId == request.auth.uid);
-      allow write: if false;
+    // ── Ödül kaydı: "bu kullanıcı bu muadil için ödül aldı" (yalnız Cloud Functions) ──
+    // Sahip yalnızca kendi kaydının VARLIĞINI sorgulayabilir (id = uid_muadilId) →
+    // formda "bu muadil için daha önce ödül aldın" uyarısı. Listeleme ve yazma kapalı.
+    match /reviewRewardLedger/{reviewId} {
+      allow get: if isAuth() && reviewId.matches(request.auth.uid + '_.+');
+      allow list, write: if false;
     }
 
     // ── Usernames (benzersizlik için) ─────────────────────────────────────
@@ -161,7 +163,7 @@ service cloud.firestore {
     // Ödül/silme alanları yalnızca sunucuda yazılır; sahip düzenlemesi bunlara dokunamaz.
     function untouchedRewardFields() {
       return !request.resource.data.diff(resource.data).affectedKeys()
-        .hasAny(['rewarded', 'rewardedXp', 'rewardedMp', 'rewardType', 'rewardedAt', 'deletionRequested', 'createdAt', 'userId']);
+        .hasAny(['rewarded', 'rewardedXp', 'rewardedMp', 'rewardType', 'rewardedAt', 'rewardRepeat', 'deletionRequested', 'createdAt', 'userId']);
     }
     match /reviews/{reviewId} {
       allow read: if true;
@@ -193,12 +195,9 @@ service cloud.firestore {
                          && untouchedRewardFields()
                          && withinEditWindow())
                      || (isAuth() && resource.data.userId == request.auth.uid && request.resource.data.userId == 'deleted');
-      // Sahip yalnızca henüz onaylanmamış (ödülsüz) değerlendirmesini doğrudan silebilir;
-      // yayınlanmış olanlar için silme talebi gönderir (requestReviewDeletion).
-      allow delete: if isMod()
-                     || (isOwner(resource.data.userId)
-                         && resource.data.status == 'pending'
-                         && resource.data.get('rewarded', false) != true);
+      // Sahip kendi değerlendirmesini yalnızca 'deleteMyReview' Cloud Function ile siler
+      // (bakiye kontrolü + XP/MP düşme + muadil istatistiği tek transaction'da).
+      allow delete: if isMod();
     }
 
     // ── Rate Limits (sadece Cloud Functions / Admin SDK yazar) ──────────────

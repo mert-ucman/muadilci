@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useMemo, u
 import {
   collection, doc, addDoc, setDoc, updateDoc, deleteDoc,
   onSnapshot, query, orderBy, serverTimestamp, getDoc, getDocs,
-  increment, writeBatch, where, arrayUnion, arrayRemove, limit,
+  increment, writeBatch, where, arrayUnion, arrayRemove, limit, startAfter,
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { db, USE_EMULATORS } from '@/lib/firebase';
@@ -12,6 +12,7 @@ import { useRouter } from './RouterContext';
 
 // Yorum gönderimi sunucu tarafı korumalı callable üzerinden yapılır
 const submitReviewFn = httpsCallable(getFunctions(undefined, 'us-central1'), 'submitReview');
+const deleteMyReviewFn = httpsCallable(getFunctions(undefined, 'us-central1'), 'deleteMyReview');
 
 // Bir belge verisindeki tüm görsel URL'lerini toplar (logoImage + images[].src)
 const collectImageUrls = (data) => {
@@ -28,6 +29,25 @@ export function useData() { return useContext(DataCtx); }
 const col = (name) => collection(db, name);
 const docRef = (name, id) => doc(db, name, String(id));
 const snap2arr = (snapshot) => snapshot.docs.map((d) => ({ ...d.data(), id: d.id }));
+
+// Katalog koleksiyonunu (brands / perfumes / muadils) isme göre sıralı okur.
+// Emulator'da büyük koleksiyonu tek sorguda istemek WebChannel'ın 10.000 bekleyen
+// mesaj sınırını aşıp bağlantıyı koparıyor (muadils ~9k belge) → orada sayfa sayfa okunur.
+const EMU_PAGE = 1000;
+async function readCatalogCol(name) {
+  if (!USE_EMULATORS) return snap2arr(await getDocs(query(col(name), orderBy('name'))));
+  const out = [];
+  let last = null;
+  for (;;) {
+    const page = last
+      ? query(col(name), orderBy('name'), startAfter(last), limit(EMU_PAGE))
+      : query(col(name), orderBy('name'), limit(EMU_PAGE));
+    const s = await getDocs(page);
+    out.push(...snap2arr(s));
+    if (s.size < EMU_PAGE) return out;
+    last = s.docs[s.docs.length - 1];
+  }
+}
 
 // ─── localStorage cache (30 dk TTL) ─────────────────────────────────────────
 const CACHE_TTL = 30 * 60 * 1000;
@@ -141,19 +161,20 @@ export function DataProvider({ children }) {
         // Katalog henüz üretilmemiş / erişilemedi → eski yol: Firestore'dan tek seferlik oku
         if (cancelled) return;
         try {
-          const [bSnap, pSnap, mSnap, sSnap, siteSnap, landSnap] = await Promise.all([
-            getDocs(query(col('brands'), orderBy('name'))),
-            getDocs(query(col('perfumes'), orderBy('name'))),
-            getDocs(query(col('muadils'), orderBy('name'))),
+          // Emulator'da sırayla (aynı anda ~11k belge kanalı tıkıyor), canlıda paralel
+          const [brands, perfumes, muadils] = USE_EMULATORS
+            ? [await readCatalogCol('brands'), await readCatalogCol('perfumes'), await readCatalogCol('muadils')]
+            : await Promise.all(['brands', 'perfumes', 'muadils'].map(readCatalogCol));
+          const [sSnap, siteSnap, landSnap] = await Promise.all([
             getDocs(col('sliderImages')),
             getDoc(doc(db, 'settings', 'site')),
             getDoc(doc(db, 'settings', 'landingImages')),
           ]);
           if (cancelled) return;
           const catalog = {
-            brands: snap2arr(bSnap),
-            perfumes: snap2arr(pSnap),
-            muadils: snap2arr(mSnap),
+            brands,
+            perfumes,
+            muadils,
             sliderImages: snap2arr(sSnap),
             settingsSite: siteSnap.exists() ? siteSnap.data() : null,
             settingsLandingImages: landSnap.exists() ? landSnap.data() : null,
@@ -657,22 +678,15 @@ export function DataProvider({ children }) {
     }
   };
 
+  // Sahibin kendi değerlendirmesini silmesi — yalnızca sunucu (deleteMyReview):
+  // bakiye kontrolü, XP/MP düşme, muadil istatistiği ve kalıcı silme tek işlemde.
   const deleteComment = async (id) => {
-    const ref = docRef('reviews', id);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return;
-    const c = snap.data();
-    if (c.userId !== user?.uid) throw new Error('Yetkisiz işlem.');
-    await deleteDoc(ref);
-    const muadilId = c.muadilId || String(c.muadilPerfumeId ?? '');
-    if (muadilId) {
-      const mSnap = await getDoc(docRef('muadils', muadilId));
-      if (mSnap.exists()) {
-        const newCount = Math.max(0, (mSnap.data().reviewCount ?? 1) - 1);
-        await updateDoc(docRef('muadils', muadilId), { reviewCount: newCount });
-        setMuadil((prev) => prev.map((m) => String(m.id) === muadilId ? { ...m, reviewCount: newCount } : m));
-      }
+    const res = await deleteMyReviewFn({ reviewId: id });
+    const { muadilId, muadilStats } = res.data || {};
+    if (muadilId && muadilStats) {
+      setMuadil((prev) => prev.map((m) => String(m.id) === String(muadilId) ? { ...m, ...muadilStats } : m));
     }
+    return res.data;
   };
 
   // ─── Admin: tarih aralığına göre yorum getir + silme ──────────────────────
@@ -967,8 +981,8 @@ export function DataProvider({ children }) {
       addBrand, updateBrand, deleteBrand,
       addPerfume, updatePerfume, deletePerfume,
       addMuadil, updateMuadil, deleteMuadil,
-      refreshPerfumes: () => getDocs(query(col('perfumes'), orderBy('name'))).then((s) => setPerfumes(snap2arr(s))),
-      refreshMuadils: () => getDocs(query(col('muadils'), orderBy('name'))).then((s) => setMuadil(snap2arr(s))),
+      refreshPerfumes: () => readCatalogCol('perfumes').then(setPerfumes),
+      refreshMuadils: () => readCatalogCol('muadils').then(setMuadil),
       notifications, unreadNotifCount, notifHasMore,
       markNotificationRead, markAllNotificationsRead,
       loadMoreNotifications, clearAllNotifications,

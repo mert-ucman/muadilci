@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
 import { useW } from '@/hooks/useW';
 import { calcScores, isRated } from '@/utils/scoring';
-import { getEconomy, ECON_DEFAULTS, rewardFor } from '@/lib/gamification';
+import { getEconomy, ECON_DEFAULTS, rewardFor, hasRewardedBefore } from '@/lib/gamification';
 import { ReviewDeletionModal } from '@/components/shared/ReviewDeletionModal';
 import { containsProfanity, findProfanityMatches } from '@/utils/profanity';
 import { validateReviewText, REVIEW_MIN_LENGTH } from '@/utils/reviewValidation';
@@ -117,7 +117,7 @@ function ReviewText({ text }) {
   );
 }
 
-function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOriginalDefault, onSubmit, onCancel, submitError, submitLoading }) {
+function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOriginalDefault, noReward, onSubmit, onCancel, submitError, submitLoading }) {
   // Puanlar BOŞ başlar (null = puan verilmedi). MP için üçü de verilmeli.
   const [cSim, setCSim] = useState(initialValues?.sim ?? null);
   const [cProj, setCProj] = useState(initialValues?.proj ?? null);
@@ -189,8 +189,8 @@ function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOrigin
     if (!hasScores && !hasText) { setScoreError('Puan ver ya da yorum yaz.'); return; }
     if (cOwnsOriginal === null) { setOwnsOriginalError(true); return; }
     if (hasPhoto && !cConsent) { setConsentError(true); return; }
-    // Eksik içerik → kaybı göster, onay iste
-    if (!confirmed && !(hasScores && hasText)) { setLossConfirm(hasScores ? 'scoreOnly' : 'textOnly'); return; }
+    // Eksik içerik → kaybı göster, onay iste (zaten ödülsüz tekrar yorumda kayıp yok)
+    if (!confirmed && !noReward && !(hasScores && hasText)) { setLossConfirm(hasScores ? 'scoreOnly' : 'textOnly'); return; }
     setLossConfirm(null);
     onSubmit({
       similarity: cSim, projection: cProj, longevity: cLon, text: cText, recommend: cRecommend,
@@ -321,14 +321,30 @@ function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOrigin
       <div className="text-[12px] text-(--color-text-mid) rounded-lg px-3 py-2 mb-2" style={{ background: C.blueBg, border: '1px solid #bfdbfe' }}>
         Verdiğiniz puanlar parfümün genel puan ortalamasına etki edecektir.
       </div>
-      <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: C.card, border: `1px solid ${C.goldBorder}`, color: C.textMid }}>
-        <div className="font-bold mb-1" style={{ color: C.gold }}>Kazanacakların</div>
-        <div>Puan + yorum: <b>{full.xp} XP + {full.mp} MP</b></div>
-        <div>Sadece puan: <b>{econ.scoreOnlyXp} XP + {econ.scoreOnlyMp} MP</b> · Sadece yorum: <b>{econ.textOnlyXp} XP{econ.textOnlyMp ? ` + ${econ.textOnlyMp} MP` : ''}</b></div>
-        <div className="mt-1" style={{ color: C.textLight }}>MP'nin tamamı için koku benzerliği, yayılım ve kalıcılık puanlarının üçünü de ver ve yorum yaz.</div>
-      </div>
+      {noReward && !isEditMode ? (
+        <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: C.orangeBg, border: '1px solid #f0c878', color: C.text }}>
+          <div className="font-bold mb-1" style={{ color: C.orange }}>Bu değerlendirme XP/MP kazandırmaz</div>
+          Bu muadil için daha önce ödül aldın ve o değerlendirmeni sildin. Aynı muadile yazdığın yeni değerlendirme yayınlanır ama tekrar ödül vermez.
+        </div>
+      ) : (
+        <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: C.card, border: `1px solid ${C.goldBorder}`, color: C.textMid }}>
+          <div className="font-bold mb-1" style={{ color: C.gold }}>Kazanacakların</div>
+          <div>Puan + yorum: <b>{full.xp} XP + {full.mp} MP</b></div>
+          <div>Sadece puan: <b>{econ.scoreOnlyXp} XP + {econ.scoreOnlyMp} MP</b> · Sadece yorum: <b>{econ.textOnlyXp} XP{econ.textOnlyMp ? ` + ${econ.textOnlyMp} MP` : ''}</b></div>
+          <div className="mt-1" style={{ color: C.textLight }}>MP'nin tamamı için koku benzerliği, yayılım ve kalıcılık puanlarının üçünü de ver ve yorum yaz.</div>
+        </div>
+      )}
       {!isMod && !isAdmin && <div className="text-[12px] mb-2" style={{ color: C.orange }}>Değerlendirmen moderatör onayından sonra yayınlanacak.</div>}
-      {!isMod && !isAdmin && <div className="text-[12px] mb-2" style={{ color: C.textMid }}>Gönderdikten sonra 5 dk düzenleyebilirsin. Ödülün, değerlendirmen onaylanıp bu süre dolunca hesabına eklenir.</div>}
+      {!isEditMode && (
+        <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: C.card, border: `1px solid ${C.border}`, color: C.textMid }}>
+          <div className="font-bold mb-1" style={{ color: C.text }}>Göndermeden önce bil</div>
+          <ul className="m-0 pl-4 flex flex-col gap-[2px]">
+            <li>Gönderdikten sonra yalnızca <b>5 dakika</b> düzenleyebilirsin. Düzeltmek istediğin bir şey olursa bu süre içinde düzelt.</li>
+            {!noReward && <li>Ödülün, değerlendirmen onaylanıp bu süre dolunca hesabına eklenir.</li>}
+            <li>Değerlendirmeni sonradan silersen kazandığın XP/MP hesabından düşülür ve bu muadile yeniden yazdığın değerlendirme <b>tekrar ödül kazandırmaz</b>.</li>
+          </ul>
+        </div>
+      )}
       {lossConfirm && (() => {
         const got = rewardFor(econ, lossConfirm);
         const lostXp = Math.max(0, full.xp - got.xp);
@@ -446,6 +462,16 @@ export function ComparisonPage({ queryParams }) {
   const mFiltered = selMuadilBrand ? matching.filter((m) => m.brandName === selMuadilBrand) : matching;
   // selMuadil yalnızca seçili orijinale ait muadiller arasında aranır
   const selMuadil = selMuadilId ? matching.find((m) => String(m.id) === String(selMuadilId)) : undefined;
+
+  // Bu muadil için daha önce ödül alınıp yorum silindiyse yeni değerlendirme ödül
+  // kazandırmaz → form açılırken kullanıcıyı önceden uyar.
+  const [noReward, setNoReward] = useState(false);
+  useEffect(() => {
+    if (!showCForm || !user?.uid || !selMuadil?.id) { setNoReward(false); return; }
+    let alive = true;
+    hasRewardedBefore(user.uid, selMuadil.id).then((v) => { if (alive) setNoReward(v); });
+    return () => { alive = false; };
+  }, [showCForm, user?.uid, selMuadil?.id]);
   const muadilBrand = selMuadil ? brands.find((b) => b.slug === selMuadil.brandSlug || String(b.id) === String(selMuadil.brandId)) : null;
   const origBrand   = selOrig   ? brands.find((b) => b.slug === selOrig.brandSlug   || String(b.id) === String(selOrig.brandId))   : null;
 
@@ -727,14 +753,13 @@ export function ComparisonPage({ queryParams }) {
               <div className="flex gap-[6px] items-center">
                 {c.status === 'pending' && <Badge color="orange">Bekliyor</Badge>}
                 {c.status === 'pending_update' && <Badge color="orange">Güncelleme Bekliyor</Badge>}
-                {c.deletionRequested && <Badge color="red">Silme Talebi Bekliyor</Badge>}
                 <span className="text-[11px] text-(--color-text-light)">{c.createdAt?.toDate?.()?.toLocaleDateString('tr-TR') || c.date || ''}</span>
-                {/* Yayınlanmış değerlendirme → silme talebi (katkı geri alınır); bekleyen → doğrudan silinir */}
-                {!isDeleted && user?.uid === c.userId && c.status !== 'pending' && !c.deletionRequested && (
+                {/* Yayınlanmış değerlendirme → önce ne düşüleceği gösterilir; bekleyen → hızlı onayla silinir */}
+                {!isDeleted && user?.uid === c.userId && c.status !== 'pending' && (
                   <button onClick={() => setDeletionReviewId(c.id)}
                     className="bg-transparent border-none cursor-pointer p-[2px] flex items-center opacity-60"
                     style={{ color: C.textLight }}
-                    title="Silme talebi gönder">
+                    title="Değerlendirmeyi sil">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
                   </button>
                 )}
@@ -1312,6 +1337,7 @@ export function ComparisonPage({ queryParams }) {
                   isAdmin={isAdmin}
                   sm={sm}
                   ownsOriginalDefault={!!(user && selOrig && ownsOriginalPerfume(user.uid, selOrig.id))}
+                  noReward={noReward}
                   submitError={submitError}
                   submitLoading={submitLoading}
                   onSubmit={submitC}
@@ -1372,7 +1398,11 @@ export function ComparisonPage({ queryParams }) {
         open={!!deletionReviewId}
         reviewId={deletionReviewId}
         onClose={() => setDeletionReviewId(null)}
-        onRequested={() => setPostSubmitMsg({ kind: 'pending', text: 'Silme talebin alındı. Tutar bakiyenden ayrıldı; talep reddedilirse iade edilir.' })}
+        onDeleted={(d) => {
+          setShowCForm(false); setIsEditMode(false); setEditInitials(null);
+          const cost = d?.deducted && (d.deducted.xp || d.deducted.mp) ? ` Hesabından ${d.deducted.xp} XP ve ${d.deducted.mp} MP düşüldü.` : '';
+          setPostSubmitMsg({ kind: 'pending', text: `Değerlendirmen silindi.${cost}` });
+        }}
       />
     </div>
   );

@@ -496,7 +496,7 @@ exports.submitReview = onCall({ secrets: [IP_HASH_SALT], region: 'us-central1', 
       abuseReason,
       ...sanitized,
       // Ödül; onay + 5 dk düzenleme süresi dolunca verilir (bkz. gamification.js)
-      ...(isFresh ? { rewarded: false, deletionRequested: false } : {}),
+      ...(isFresh ? { rewarded: false } : {}),
       ...(isFresh ? { createdAt: FieldValue.serverTimestamp() } : { updatedAt: FieldValue.serverTimestamp() }),
     }, { merge: true });
 

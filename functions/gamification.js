@@ -14,9 +14,13 @@
 //      dolduktan sonra, değerlendirmenin O ANKİ hâline göre verilir.
 //    • Verilen tutar yorumun üzerine yazılır (rewardedXp/rewardedMp/rewardType/rewardedAt).
 //  Silme akışı:
-//    • Kullanıcı ödüllü değerlendirmesini doğrudan silemez → silme talebi gönderir.
-//      Talep anında türün BUGÜNKÜ değeri bakiyeden ayrılır; red → iade.
+//    • Kullanıcı değerlendirmesini ANINDA siler (deleteMyReview). Ödüllüyse türün
+//      BUGÜNKÜ değeri bakiyeden düşülür; bakiye (MP/XP) yetmiyorsa silme reddedilir.
+//      Yorum veritabanından tamamen silinir (hard delete).
 //    • Mod/admin doğrudan silerse aynı tutar düşülür, bakiye eksiye düşebilir.
+//    • reviewRewardLedger/{uid_muadilId}: "bu kullanıcı bu muadil için ödül aldı" kaydı
+//      (içerik yok). Yorum silinse de kalır → aynı muadile yeniden yazılan yorum
+//      yayınlanır ama tekrar XP/MP kazandırmaz (sil-yeniden yaz istismarı kapalı).
 // ════════════════════════════════════════════════════════════════════════════
 
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
@@ -202,8 +206,15 @@ exports.claimDailyLogin = onCall({ region: REGION, enforceAppCheck: ENFORCE_APP_
 //    • awardMaturedReviewsCron: onay süre dolmadan geldiyse, süre dolunca öder.
 //  `rewarded` bayrağı ile idempotent — aynı yorum iki kez ödül vermez.
 // ════════════════════════════════════════════════════════════════════════════
+// "Bu kullanıcı bu muadil için ödül aldı" kaydı — id = yorum id'si (uid_muadilId).
+const LEDGER = 'reviewRewardLedger';
+const tsMs = (t) => t?.toMillis?.() ?? 0;
+// Yorumdan gerçekten XP ya da MP alınmış mı?
+const gotReward = (r) => r.rewarded === true && ((r.rewardedXp || 0) > 0 || (r.rewardedMp || 0) > 0);
+
 async function awardReview(db, reviewId, econ) {
   const reviewRef = db.collection('reviews').doc(reviewId);
+  const ledgerRef = db.collection(LEDGER).doc(reviewId);
   const today = istanbulDate();
 
   return db.runTransaction(async (tx) => {
@@ -217,10 +228,12 @@ async function awardReview(db, reviewId, econ) {
     if (!editWindowOver(r)) return null;                                 // süre dolmadı → cron öder
     const ruid = r.userId;
     const userRef = (ruid && ruid !== 'deleted') ? db.collection('users').doc(ruid) : null;
-    const uSnap = userRef ? await tx.get(userRef) : null;
+    const [uSnap, ledgerSnap] = await Promise.all([userRef ? tx.get(userRef) : null, tx.get(ledgerRef)]);
 
     const kind = reviewKind(r);
-    const value = valueOf(econ, kind);
+    // Bu muadil için daha önce ödül alınmışsa (yorum silinip yeniden yazılmış) tekrar ödül yok
+    const repeat = ledgerSnap.exists;
+    const value = repeat ? { xp: 0, mp: 0 } : valueOf(econ, kind);
     const userOk = uSnap && uSnap.exists && !uSnap.data().deleted;
 
     // MP günlük tavanı (yalnızca yorumlardan gelen MP; giriş hariç)
@@ -241,8 +254,16 @@ async function awardReview(db, reviewId, econ) {
       rewardedXp: xpAward,
       rewardedMp: mpAward,
       rewardedAt: FieldValue.serverTimestamp(),
+      ...(repeat ? { rewardRepeat: true } : {}),
     });
     if (!u) return null;
+    if (!repeat && (xpAward > 0 || mpAward > 0)) {
+      tx.set(ledgerRef, {
+        userId: ruid,
+        muadilId: r.muadilId || null,
+        firstRewardedAt: FieldValue.serverTimestamp(),
+      });
+    }
 
     const approvedReviewCount = (u.approvedReviewCount || 0) + 1;
     const badges = mergeBadges(u.badges, reviewBadgesFor(approvedReviewCount));
@@ -300,12 +321,12 @@ exports.awardMaturedReviewsCron = onSchedule(
 );
 
 // ════════════════════════════════════════════════════════════════════════════
-//  2b) Değerlendirme silme — talep / onay / doğrudan silme
+//  2b) Değerlendirme silme — sahibi anında siler; mod/admin doğrudan siler
 // ════════════════════════════════════════════════════════════════════════════
-const DEL_REQ = 'reviewDeletionRequests';
 
 // Silinirse kullanıcıdan düşülecek tutar: türün BUGÜNKÜ değeri; ama yalnızca o
-// yorumdan gerçekten XP / MP alınmışsa (günlük tavan yüzünden 0 MP aldıysa MP düşülmez).
+// yorumdan gerçekten XP / MP alınmışsa (günlük tavan yüzünden 0 MP aldıysa MP düşülmez;
+// tekrar yazılmış — ödülsüz — yorumda hiçbir şey düşülmez).
 // Haftalık XP: ödül bu hafta verildiyse haftalık sıralamadan da düşülür.
 function deletionCost(econ, r, u, now = Date.now()) {
   if (r.rewarded !== true) return { xp: 0, mp: 0, weeklyXp: 0, kind: null };
@@ -313,8 +334,7 @@ function deletionCost(econ, r, u, now = Date.now()) {
   const value = valueOf(econ, kind);
   const xp = (r.rewardedXp || 0) > 0 ? value.xp : 0;
   const mp = (r.rewardedMp || 0) > 0 ? value.mp : 0;
-  const rewardedMs = r.rewardedAt?.toMillis?.() ?? 0;
-  const weeklyXp = rewardedMs >= istanbulWeekStartMs(now) ? Math.min(xp, Math.max(0, u?.xpWeekly || 0)) : 0;
+  const weeklyXp = tsMs(r.rewardedAt) >= istanbulWeekStartMs(now) ? Math.min(xp, Math.max(0, u?.xpWeekly || 0)) : 0;
   return { xp, mp, weeklyXp, kind };
 }
 function deletionEffects(econ, r, u) {
@@ -324,6 +344,42 @@ function deletionEffects(econ, r, u) {
   const newBadges = badgesForCount(u?.badges, newCount);
   const badgesLost = (u?.badges || []).filter((id) => !newBadges.includes(id));
   return { ...cost, newCount, newBadges, badgesLost };
+}
+
+// submitReview'in muadile eklediği istatistiği geri alır (yorum sayısı + puan ortalamaları).
+// Puanlar gönderimde (onaydan bağımsız) eklendiği için her silmede geri alınır.
+function muadilStatsAfterDelete(m, r) {
+  const reviewCount = Math.max(0, (m.reviewCount ?? 1) - 1);
+  const patch = { reviewCount };
+  const scored = isScore(r.similarity) && isScore(r.projection) && isScore(r.longevity);
+  if (scored) {
+    const rn = m.ratedCount ?? m.reviewCount ?? 0;
+    if (rn <= 1) {
+      Object.assign(patch, { ratedCount: 0, avgSimilarity: 0, avgProjection: 0, avgLongevity: 0 });
+    } else {
+      const back = (avg, v) => Math.max(0, ((avg ?? 0) * rn - v) / (rn - 1));
+      Object.assign(patch, {
+        ratedCount: rn - 1,
+        avgSimilarity: back(m.avgSimilarity, r.similarity),
+        avgProjection: back(m.avgProjection, r.projection),
+        avgLongevity:  back(m.avgLongevity,  r.longevity),
+      });
+    }
+  }
+  return patch;
+}
+
+// Yorum görselleri (Storage) — yalnızca kullanıcının kendi reviews/{uid}/ klasöründekiler
+async function deleteReviewImages(uid, r) {
+  const prefix = `reviews/${uid}/`;
+  for (const url of [r.originalImage, r.muadilImage]) {
+    if (typeof url !== 'string') continue;
+    const m = url.match(/\/o\/([^?]+)/);
+    const path = m ? decodeURIComponent(m[1]) : null;
+    if (!path || !path.startsWith(prefix)) continue;
+    try { await admin.storage().bucket().file(path).delete({ ignoreNotFound: true }); }
+    catch (e) { console.error(`Yorum görseli silinemedi (${path}):`, e.message); }
+  }
 }
 
 async function loadOwnedReview(db, uid, reviewId) {
@@ -336,15 +392,15 @@ async function loadOwnedReview(db, uid, reviewId) {
   return { id, r };
 }
 
-// Talep öncesi önizleme: ne kadar düşülecek, hangi rozetler gidecek, bakiye yetiyor mu?
+// Silme öncesi önizleme: ne kadar düşülecek, hangi rozetler gidecek, bakiye yetiyor mu?
 exports.previewReviewDeletion = onCall({ region: REGION, enforceAppCheck: ENFORCE_APP_CHECK }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Giriş yapmalısınız.');
   const uid = request.auth.uid;
   const db = admin.firestore();
   const { id, r } = await loadOwnedReview(db, uid, request.data?.reviewId);
-  const [uSnap, reqSnap, econ] = await Promise.all([
+  const [uSnap, ledgerSnap, econ] = await Promise.all([
     db.collection('users').doc(uid).get(),
-    db.collection(DEL_REQ).doc(id).get(),
+    db.collection(LEDGER).doc(id).get(),
     getEcon(db),
   ]);
   const u = uSnap.exists ? uSnap.data() : {};
@@ -353,16 +409,19 @@ exports.previewReviewDeletion = onCall({ region: REGION, enforceAppCheck: ENFORC
     reviewId: id,
     status: r.status,
     rewarded: r.rewarded === true,
-    pendingRequest: reqSnap.exists && reqSnap.data().status === 'pending',
+    // Bu muadil için ödül alındı mı (şimdi ya da daha önce) → yeniden yazılan yorum ödül kazandırmaz
+    noRewardOnRewrite: ledgerSnap.exists || gotReward(r),
     xp: fx.xp, mp: fx.mp, weeklyXp: fx.weeklyXp, kind: fx.kind,
+    countDrops: r.rewarded === true,
     badgesLost: fx.badgesLost,
     balance: { xp: u.xpTotal || 0, mp: u.mp || 0 },
     canAfford: (u.xpTotal || 0) >= fx.xp && (u.mp || 0) >= fx.mp,
   };
 });
 
-// Talep: bakiye yetiyorsa tutar HEMEN ayrılır (düşülür) ve mod/admin onayı beklenir.
-exports.requestReviewDeletion = onCall({ region: REGION, enforceAppCheck: ENFORCE_APP_CHECK }, async (request) => {
+// Sahibi değerlendirmesini ANINDA siler. Tek transaction: bakiye kontrolü + düşme +
+// yorumu silme + muadil istatistiği + ödül kaydı — arada bakiye harcanamaz.
+exports.deleteMyReview = onCall({ region: REGION, enforceAppCheck: ENFORCE_APP_CHECK }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Giriş yapmalısınız.');
   const uid = request.auth.uid;
   const db = admin.firestore();
@@ -371,181 +430,102 @@ exports.requestReviewDeletion = onCall({ region: REGION, enforceAppCheck: ENFORC
   const econ = await getEcon(db);
   const reviewRef = db.collection('reviews').doc(reviewId);
   const userRef = db.collection('users').doc(uid);
-  const reqRef = db.collection(DEL_REQ).doc(reviewId);
+  const ledgerRef = db.collection(LEDGER).doc(reviewId);
 
   const out = await db.runTransaction(async (tx) => {
-    const [rSnap, uSnap, reqSnap] = await Promise.all([tx.get(reviewRef), tx.get(userRef), tx.get(reqRef)]);
+    // ── okumalar ──
+    const rSnap = await tx.get(reviewRef);
     if (!rSnap.exists) throw new HttpsError('not-found', 'Değerlendirme bulunamadı.');
     const r = rSnap.data();
     if (r.userId !== uid) throw new HttpsError('permission-denied', 'Bu değerlendirme sana ait değil.');
+    const muadilId = r.muadilId || (r.muadilPerfumeId != null ? String(r.muadilPerfumeId) : null);
+    const muadilRef = muadilId ? db.collection('muadils').doc(muadilId) : null;
+    const [uSnap, mSnap] = await Promise.all([tx.get(userRef), muadilRef ? tx.get(muadilRef) : null]);
     if (!uSnap.exists || uSnap.data().deleted) throw new HttpsError('failed-precondition', 'Hesabın pasif durumda.');
-    if (reqSnap.exists && reqSnap.data().status === 'pending') {
-      throw new HttpsError('already-exists', 'Bu değerlendirme için zaten bekleyen bir silme talebin var.');
-    }
-    if (r.status === 'pending') {
-      throw new HttpsError('failed-precondition', 'Onay bekleyen değerlendirmeni talep göndermeden doğrudan silebilirsin.');
-    }
-    if (r.rewarded !== true) {
-      throw new HttpsError('failed-precondition', 'Değerlendirmenin ödülü henüz işlenmedi. Birkaç dakika sonra tekrar dene.');
-    }
     const u = uSnap.data();
     const fx = deletionEffects(econ, r, u);
-    if ((u.xpTotal || 0) < fx.xp || (u.mp || 0) < fx.mp) {
+    if ((u.mp || 0) < fx.mp || (u.xpTotal || 0) < fx.xp) {
       throw new HttpsError('failed-precondition',
-        `Bu değerlendirmeyi silmek için bakiyende en az ${fx.xp} XP ve ${fx.mp} MP olmalı.`);
+        `Bu değerlendirmeyi silmek için bakiyende en az ${fx.mp} MP ve ${fx.xp} XP olmalı.`);
     }
+
+    // ── yazmalar ──
+    tx.delete(reviewRef);
+    const muadilPatch = mSnap && mSnap.exists ? muadilStatsAfterDelete(mSnap.data(), r) : null;
+    if (muadilPatch) tx.update(muadilRef, muadilPatch);
+    // Ödül kaydı: ödül alınmışsa kalıcı olarak işaretle (eski/backfill yorumlarda kayıt
+    // yoksa burada oluşur) + onReviewDeleted'ın aynı tutarı ikinci kez düşmemesi için not.
+    if (gotReward(r)) {
+      tx.set(ledgerRef, {
+        userId: uid,
+        muadilId,
+        deductedFor: tsMs(r.rewardedAt),
+        deletedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+    if (r.rewarded !== true) return { changed: false, muadilId, muadilPatch };
 
     const xpTotal  = (u.xpTotal  || 0) - fx.xp;
     const xpWeekly = Math.max(0, (u.xpWeekly || 0) - fx.weeklyXp);
     const mp       = (u.mp       || 0) - fx.mp;
-    tx.set(userRef, { xpTotal, xpWeekly, mp }, { merge: true });
-    tx.update(reviewRef, { deletionRequested: true });
-    tx.set(reqRef, {
-      reviewId,
-      userId: uid,
-      userName: r.userName || null,
-      muadilId: r.muadilId || null,
-      review: {
-        text: r.text || '',
-        similarity: isScore(r.similarity) ? r.similarity : null,
-        projection: isScore(r.projection) ? r.projection : null,
-        longevity:  isScore(r.longevity)  ? r.longevity  : null,
-        createdAt: r.createdAt || null,
-      },
-      reserved: { xp: fx.xp, mp: fx.mp, weeklyXp: fx.weeklyXp, weekStartMs: istanbulWeekStartMs() },
-      kind: fx.kind,
-      badgesLost: fx.badgesLost,
-      reason: String(request.data?.reason || '').trim().slice(0, 500),
-      status: 'pending',
-      createdAt: FieldValue.serverTimestamp(),
-    });
-    return { uid, xpTotal, xpWeekly, badges: u.badges || [], muadilId: r.muadilId || null };
+    tx.set(userRef, { xpTotal, xpWeekly, mp, approvedReviewCount: fx.newCount, badges: fx.newBadges }, { merge: true });
+    return { changed: true, muadilId, muadilPatch, xpTotal, xpWeekly, mp, badges: fx.newBadges, xp: fx.xp, mpCost: fx.mp };
   });
 
-  // Mod/admin'e bildirim (bildirim hatası talebi engellemesin)
-  try {
-    await db.collection('notifications').add({
-      type: 'review_deletion_request',
-      forStaff: true,
-      text: 'Yeni yorum silme talebi',
-      url: '/moderasyon',
-      userId: null,
-      reviewId,
-      muadilId: out.muadilId,
-      readBy: [],
-      read: false,
-      createdAt: FieldValue.serverTimestamp(),
-    });
-  } catch (e) {
-    console.error('Silme talebi bildirimi yazılamadı:', e.message);
-  }
-  await mirrorPublic(db, uid, { uid, xpTotal: out.xpTotal, xpWeekly: out.xpWeekly });
-  await markLeaderboardDirty(db);
-  return { ok: true };
-});
-
-// Mod/admin kararı: onay → yorum silinir, sayaç/rozet güncellenir (XP/MP zaten ayrılmıştı);
-// red → ayrılan tutar iade edilir.
-exports.resolveReviewDeletion = onCall({ region: REGION, enforceAppCheck: ENFORCE_APP_CHECK }, async (request) => {
-  if (!request.auth) throw new HttpsError('unauthenticated', 'Giriş yapmalısınız.');
-  const db = admin.firestore();
-  const role = await getRole(db, request.auth.uid);
-  if (role !== 'admin' && role !== 'moderator') throw new HttpsError('permission-denied', 'Yetkiniz yok.');
-  const reviewId = String(request.data?.reviewId || '').trim();
-  const approve = request.data?.approve === true;
-  if (!reviewId) throw new HttpsError('invalid-argument', 'Geçersiz talep.');
-
-  const reqRef = db.collection(DEL_REQ).doc(reviewId);
-  const reviewRef = db.collection('reviews').doc(reviewId);
-
-  const out = await db.runTransaction(async (tx) => {
-    const reqSnap = await tx.get(reqRef);
-    if (!reqSnap.exists || reqSnap.data().status !== 'pending') {
-      throw new HttpsError('failed-precondition', 'Bu talep artık beklemede değil.');
-    }
-    const q = reqSnap.data();
-    const userRef = db.collection('users').doc(q.userId);
-    const [rSnap, uSnap] = await Promise.all([tx.get(reviewRef), tx.get(userRef)]);
-    const muadilRef = rSnap.exists && rSnap.data().muadilId ? db.collection('muadils').doc(rSnap.data().muadilId) : null;
-    const mSnap = muadilRef ? await tx.get(muadilRef) : null;
-    const u = uSnap.exists ? uSnap.data() : null;
-    const resolved = {
-      resolvedBy: request.auth.uid,
-      resolvedAt: FieldValue.serverTimestamp(),
-    };
-
-    if (approve) {
-      tx.update(reqRef, { status: 'approved', ...resolved });
-      if (rSnap.exists) tx.delete(reviewRef);
-      if (mSnap && mSnap.exists) {
-        tx.update(muadilRef, { reviewCount: Math.max(0, (mSnap.data().reviewCount || 1) - 1) });
-      }
-      if (!u || u.deleted) return null;
-      const newCount = Math.max(0, (u.approvedReviewCount || 0) - 1);
-      const badges = badgesForCount(u.badges, newCount);
-      tx.set(userRef, { approvedReviewCount: newCount, badges }, { merge: true });
-      return { uid: q.userId, xpTotal: u.xpTotal || 0, xpWeekly: u.xpWeekly || 0, badges };
-    }
-
-    // Red → iade. Haftalık XP yalnızca aynı hafta içindeyse iade edilir
-    // (hafta döndüyse haftalık sıralama zaten sıfırlandı).
-    tx.update(reqRef, { status: 'rejected', ...resolved });
-    if (rSnap.exists) tx.update(reviewRef, { deletionRequested: false });
-    if (!u || u.deleted) return null;
-    const res = q.reserved || {};
-    const sameWeek = res.weekStartMs === istanbulWeekStartMs();
-    const xpTotal  = (u.xpTotal  || 0) + (res.xp || 0);
-    const xpWeekly = (u.xpWeekly || 0) + (sameWeek ? (res.weeklyXp || 0) : 0);
-    const mp       = (u.mp       || 0) + (res.mp || 0);
-    tx.set(userRef, { xpTotal, xpWeekly, mp }, { merge: true });
-    return { uid: q.userId, xpTotal, xpWeekly, badges: u.badges || [] };
-  });
-
-  if (out) {
-    await mirrorPublic(db, out.uid, { uid: out.uid, xpTotal: out.xpTotal, xpWeekly: out.xpWeekly, badges: out.badges });
+  // Herkese açık profil (görselleri onReviewDeleted tetikleyicisi temizler)
+  if (out.changed) {
+    await mirrorPublic(db, uid, { uid, xpTotal: out.xpTotal, xpWeekly: out.xpWeekly, badges: out.badges });
     await markLeaderboardDirty(db);
   }
-  return { ok: true };
+  return {
+    ok: true,
+    muadilId: out.muadilId,
+    muadilStats: out.muadilPatch,
+    deducted: out.changed ? { xp: out.xp, mp: out.mpCost } : { xp: 0, mp: 0 },
+  };
 });
 
-// Talep dışı silme (mod/admin doğrudan siler): ödüllü yorumsa bugünkü değer düşülür,
-// bakiye eksiye düşebilir. Onaylanmış talep yolu bunu zaten hallettiği için atlanır;
-// bekleyen talep varken silindiyse ayrılan tutar düşülmüş sayılır, talep kapatılır.
+// Sahip dışı silme (mod/admin doğrudan siler): ödüllü yorumsa bugünkü değer düşülür,
+// bakiye eksiye düşebilir. deleteMyReview zaten düştüyse (ledger.deductedFor) atlanır;
+// aynı kontrol tetikleyicinin iki kez çalışmasına karşı da korur.
 exports.onReviewDeleted = onDocumentDeleted({ document: 'reviews/{id}', region: REGION }, async (event) => {
   const r = event.data?.data();
-  if (!r || r.rewarded !== true) return;
+  if (!r) return;
   const uid = r.userId;
-  if (!uid || uid === 'deleted') return;
   const db = admin.firestore();
+  // Yorum görselleri her silmede temizlenir (sahip, mod ya da admin)
+  if (uid && uid !== 'deleted') await deleteReviewImages(uid, r);
+  if (r.rewarded !== true || !uid || uid === 'deleted') return;
+
   const reviewId = event.params.id;
-  const reqRef = db.collection(DEL_REQ).doc(reviewId);
+  const ledgerRef = db.collection(LEDGER).doc(reviewId);
   const userRef = db.collection('users').doc(uid);
   const econ = await getEcon(db);
+  const rewardedMs = tsMs(r.rewardedAt);
 
   const out = await db.runTransaction(async (tx) => {
-    const [reqSnap, uSnap] = await Promise.all([tx.get(reqRef), tx.get(userRef)]);
-    const reqStatus = reqSnap.exists ? reqSnap.data().status : null;
-    if (reqStatus === 'approved') return null;            // resolveReviewDeletion halletti
+    const [ledgerSnap, uSnap] = await Promise.all([tx.get(ledgerRef), tx.get(userRef)]);
+    if (ledgerSnap.exists && ledgerSnap.data().deductedFor === rewardedMs) return null; // zaten düşüldü
     if (!uSnap.exists || uSnap.data().deleted) return null; // hesap silme kaskadı
     const u = uSnap.data();
     const fx = deletionEffects(econ, r, u);
-    const patch = { approvedReviewCount: fx.newCount, badges: fx.newBadges };
-
-    if (reqStatus === 'pending') {
-      // Tutar talep anında ayrılmıştı → tekrar düşme, talebi kapat
-      tx.update(reqRef, { status: 'approved', resolvedBy: 'direct-delete', resolvedAt: FieldValue.serverTimestamp() });
-    } else {
-      patch.xpTotal  = (u.xpTotal  || 0) - fx.xp;
-      patch.xpWeekly = Math.max(0, (u.xpWeekly || 0) - fx.weeklyXp);
-      patch.mp       = (u.mp       || 0) - fx.mp;
+    if (gotReward(r)) {
+      tx.set(ledgerRef, {
+        userId: uid,
+        muadilId: r.muadilId || null,
+        deductedFor: rewardedMs,
+        deletedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
     }
-    tx.set(userRef, patch, { merge: true });
-    return {
-      uid,
-      xpTotal: patch.xpTotal ?? (u.xpTotal || 0),
-      xpWeekly: patch.xpWeekly ?? (u.xpWeekly || 0),
+    const patch = {
+      approvedReviewCount: fx.newCount,
       badges: fx.newBadges,
+      xpTotal: (u.xpTotal || 0) - fx.xp,
+      xpWeekly: Math.max(0, (u.xpWeekly || 0) - fx.weeklyXp),
+      mp: (u.mp || 0) - fx.mp,
     };
+    tx.set(userRef, patch, { merge: true });
+    return { uid, xpTotal: patch.xpTotal, xpWeekly: patch.xpWeekly, badges: fx.newBadges };
   });
 
   if (out) {

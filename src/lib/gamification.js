@@ -9,10 +9,20 @@ const fns = getFunctions(undefined, 'us-central1');
 // Günlük giriş ödülü (sunucu idempotent: aynı gün ikinci çağrı puan vermez)
 export const claimDailyLoginFn = httpsCallable(fns, 'claimDailyLogin');
 
-// Değerlendirme silme talebi (önizleme → talep) ve mod/admin kararı
+// Değerlendirme silme: önizleme (ne düşülecek) → anında silme (bakiye sunucuda kontrol edilir)
 export const previewReviewDeletionFn = httpsCallable(fns, 'previewReviewDeletion');
-export const requestReviewDeletionFn = httpsCallable(fns, 'requestReviewDeletion');
-export const resolveReviewDeletionFn = httpsCallable(fns, 'resolveReviewDeletion');
+export const deleteMyReviewFn = httpsCallable(fns, 'deleteMyReview');
+
+// Kullanıcı bu muadil için daha önce ödül aldı mı? (yorumunu silip yeniden yazıyorsa
+// yeni değerlendirme XP/MP kazandırmaz — bkz. functions/gamification.js › LEDGER)
+export async function hasRewardedBefore(uid, muadilId) {
+  if (!uid || !muadilId) return false;
+  try {
+    return (await getDoc(doc(db, 'reviewRewardLedger', `${uid}_${muadilId}`))).exists();
+  } catch {
+    return false;   // okunamadıysa uyarıyı gösterme; sunucu yine doğru davranır
+  }
+}
 
 // Admin Ekonomi sekmesi (Authenticator korumalı)
 export const economyAdminStateFn = httpsCallable(fns, 'economyAdminState');

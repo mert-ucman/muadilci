@@ -30,7 +30,6 @@ const listen = (col, uid, cb) => onSnapshot(
 // Kullanıcının kuponları / talepleri (canlı — talep yanıtlanınca anında güncellenir)
 export const listenMyClaims = (uid, cb) => listen('couponClaims', uid, cb);
 export const listenMyCouponReports = (uid, cb) => listen('couponReports', uid, cb);
-export const listenMyDeletionRequests = (uid, cb) => listen('reviewDeletionRequests', uid, cb);
 
 export const CLAIM_STATUS = {
   active: { label: 'Kullanılabilir', color: 'green' },
