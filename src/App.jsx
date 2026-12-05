@@ -26,6 +26,7 @@ const AdminPanel        = lazy(() => import('@/pages/Admin').then(m => ({ defaul
 const LeaderboardPage   = lazy(() => import('@/pages/Leaderboard').then(m => ({ default: m.LeaderboardPage })));
 const NotFoundPage      = lazy(() => import('@/pages/NotFound').then(m => ({ default: m.NotFoundPage })));
 const PublicProfilePage = lazy(() => import('@/pages/PublicProfile').then(m => ({ default: m.PublicProfilePage })));
+const DevNotesPage      = lazy(() => import('@/pages/DevNotes').then(m => ({ default: m.DevNotesPage })));
 
 function PageSpinner() {
   return (
@@ -74,6 +75,7 @@ const ROUTES = [
   { pat: '/sifre-yenile',          C: ResetPasswordPage },
   { pat: '/profil',                 C: ProfilePage },
   { pat: '/en-iyiler',               C: LeaderboardPage },
+  { pat: '/gelistirici-notlari',     C: DevNotesPage },
   { pat: '/moderasyon',             C: ModerationPage },
   { pat: '/admin',                  C: AdminPanel },
   { pat: '/@:username',              C: PublicProfilePage },

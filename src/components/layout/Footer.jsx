@@ -29,6 +29,7 @@ export function Footer() {
   ];
 
   const legalLinks = [
+    { label: 'Geliştirici Notları', onClick: () => navigate('/gelistirici-notlari') },
     { label: 'Gizlilik Politikası', onClick: () => setShowPrivacy(true) },
     { label: 'Kullanım Koşulları', onClick: () => setShowTerms(true) },
     { label: 'info@muadilci.com', href: 'mailto:info@muadilci.com' },
