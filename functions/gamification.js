@@ -15,7 +15,7 @@
 //    • Verilen tutar yorumun üzerine yazılır (rewardedXp/rewardedMp/rewardType/rewardedAt).
 //  Silme akışı:
 //    • Kullanıcı değerlendirmesini ANINDA siler (deleteMyReview). Ödüllüyse türün
-//      BUGÜNKÜ değeri bakiyeden düşülür; bakiye (MP/XP) yetmiyorsa silme reddedilir.
+//      o gün ALINAN XP/MP bakiyeden düşülür; bakiye (MP/XP) yetmiyorsa silme reddedilir.
 //      Yorum veritabanından tamamen silinir (hard delete).
 //    • Mod/admin doğrudan silerse aynı tutar düşülür, bakiye eksiye düşebilir.
 //    • reviewRewardLedger/{uid_muadilId}: "bu kullanıcı bu muadil için ödül aldı" kaydı
@@ -324,21 +324,20 @@ exports.awardMaturedReviewsCron = onSchedule(
 //  2b) Değerlendirme silme — sahibi anında siler; mod/admin doğrudan siler
 // ════════════════════════════════════════════════════════════════════════════
 
-// Silinirse kullanıcıdan düşülecek tutar: türün BUGÜNKÜ değeri; ama yalnızca o
-// yorumdan gerçekten XP / MP alınmışsa (günlük tavan yüzünden 0 MP aldıysa MP düşülmez;
-// tekrar yazılmış — ödülsüz — yorumda hiçbir şey düşülmez).
+// Silinirse kullanıcıdan düşülecek tutar: o yorumdan O GÜN ALINAN XP / MP (rewardedXp /
+// rewardedMp) — ekonomi değerleri sonradan değişse de aldığı kadar düşülür. Günlük tavan
+// yüzünden 0 MP aldıysa MP düşülmez; tekrar yazılmış — ödülsüz — yorumda hiçbir şey düşülmez.
 // Haftalık XP: ödül bu hafta verildiyse haftalık sıralamadan da düşülür.
-function deletionCost(econ, r, u, now = Date.now()) {
+function deletionCost(r, u, now = Date.now()) {
   if (r.rewarded !== true) return { xp: 0, mp: 0, weeklyXp: 0, kind: null };
   const kind = r.rewardType || reviewKind(r);
-  const value = valueOf(econ, kind);
-  const xp = (r.rewardedXp || 0) > 0 ? value.xp : 0;
-  const mp = (r.rewardedMp || 0) > 0 ? value.mp : 0;
+  const xp = Math.max(0, r.rewardedXp || 0);
+  const mp = Math.max(0, r.rewardedMp || 0);
   const weeklyXp = tsMs(r.rewardedAt) >= istanbulWeekStartMs(now) ? Math.min(xp, Math.max(0, u?.xpWeekly || 0)) : 0;
   return { xp, mp, weeklyXp, kind };
 }
-function deletionEffects(econ, r, u) {
-  const cost = deletionCost(econ, r, u);
+function deletionEffects(r, u) {
+  const cost = deletionCost(r, u);
   const count = u?.approvedReviewCount || 0;
   const newCount = r.rewarded === true ? Math.max(0, count - 1) : count;
   const newBadges = badgesForCount(u?.badges, newCount);
@@ -398,13 +397,12 @@ exports.previewReviewDeletion = onCall({ region: REGION, enforceAppCheck: ENFORC
   const uid = request.auth.uid;
   const db = admin.firestore();
   const { id, r } = await loadOwnedReview(db, uid, request.data?.reviewId);
-  const [uSnap, ledgerSnap, econ] = await Promise.all([
+  const [uSnap, ledgerSnap] = await Promise.all([
     db.collection('users').doc(uid).get(),
     db.collection(LEDGER).doc(id).get(),
-    getEcon(db),
   ]);
   const u = uSnap.exists ? uSnap.data() : {};
-  const fx = deletionEffects(econ, r, u);
+  const fx = deletionEffects(r, u);
   return {
     reviewId: id,
     status: r.status,
@@ -427,7 +425,6 @@ exports.deleteMyReview = onCall({ region: REGION, enforceAppCheck: ENFORCE_APP_C
   const db = admin.firestore();
   const reviewId = String(request.data?.reviewId || '').trim();
   if (!reviewId) throw new HttpsError('invalid-argument', 'Geçersiz değerlendirme.');
-  const econ = await getEcon(db);
   const reviewRef = db.collection('reviews').doc(reviewId);
   const userRef = db.collection('users').doc(uid);
   const ledgerRef = db.collection(LEDGER).doc(reviewId);
@@ -443,7 +440,7 @@ exports.deleteMyReview = onCall({ region: REGION, enforceAppCheck: ENFORCE_APP_C
     const [uSnap, mSnap] = await Promise.all([tx.get(userRef), muadilRef ? tx.get(muadilRef) : null]);
     if (!uSnap.exists || uSnap.data().deleted) throw new HttpsError('failed-precondition', 'Hesabın pasif durumda.');
     const u = uSnap.data();
-    const fx = deletionEffects(econ, r, u);
+    const fx = deletionEffects(r, u);
     if ((u.mp || 0) < fx.mp || (u.xpTotal || 0) < fx.xp) {
       throw new HttpsError('failed-precondition',
         `Bu değerlendirmeyi silmek için bakiyende en az ${fx.mp} MP ve ${fx.xp} XP olmalı.`);
@@ -485,7 +482,7 @@ exports.deleteMyReview = onCall({ region: REGION, enforceAppCheck: ENFORCE_APP_C
   };
 });
 
-// Sahip dışı silme (mod/admin doğrudan siler): ödüllü yorumsa bugünkü değer düşülür,
+// Sahip dışı silme (mod/admin doğrudan siler): ödüllü yorumsa o gün alınan tutar düşülür,
 // bakiye eksiye düşebilir. deleteMyReview zaten düştüyse (ledger.deductedFor) atlanır;
 // aynı kontrol tetikleyicinin iki kez çalışmasına karşı da korur.
 exports.onReviewDeleted = onDocumentDeleted({ document: 'reviews/{id}', region: REGION }, async (event) => {
@@ -500,7 +497,6 @@ exports.onReviewDeleted = onDocumentDeleted({ document: 'reviews/{id}', region: 
   const reviewId = event.params.id;
   const ledgerRef = db.collection(LEDGER).doc(reviewId);
   const userRef = db.collection('users').doc(uid);
-  const econ = await getEcon(db);
   const rewardedMs = tsMs(r.rewardedAt);
 
   const out = await db.runTransaction(async (tx) => {
@@ -508,7 +504,7 @@ exports.onReviewDeleted = onDocumentDeleted({ document: 'reviews/{id}', region: 
     if (ledgerSnap.exists && ledgerSnap.data().deductedFor === rewardedMs) return null; // zaten düşüldü
     if (!uSnap.exists || uSnap.data().deleted) return null; // hesap silme kaskadı
     const u = uSnap.data();
-    const fx = deletionEffects(econ, r, u);
+    const fx = deletionEffects(r, u);
     if (gotReward(r)) {
       tx.set(ledgerRef, {
         userId: uid,

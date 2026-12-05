@@ -55,7 +55,7 @@ export function ReviewDeletionModal({ reviewId, open, onClose, onDeleted }) {
           <>
             <p className="text-[13px] mt-0 mb-3" style={{ color: C.textMid }}>
               Değerlendirmen kalıcı olarak silinir ve geri alınamaz.
-              {costs && ' Bu değerlendirmeden kazandığın ödül, bugünkü değeri kadar hesabından düşülür.'}
+              {costs && ' Bu değerlendirmeden kazandığın XP ve MP hesabından geri düşülür.'}
             </p>
 
             {(costs || p.countDrops || p.noRewardOnRewrite) && (
