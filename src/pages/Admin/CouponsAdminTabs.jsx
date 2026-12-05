@@ -101,9 +101,8 @@ export function PartnersTab() {
               value={pick} onChange={setPick}
               options={(partners || []).map((p) => ({ value: p.id, label: p.name }))} />
           </div>
-          <div className="mb-4">
-            <Btn disabled={!pick} onClick={() => setPartnerId(pick)}>Seç</Btn>
-          </div>
+          <Btn disabled={!pick} onClick={() => setPartnerId(pick)}
+            style={{ height: 36, padding: '0 22px', borderRadius: 8, justifyContent: 'center', minWidth: 88 }}>Seç</Btn>
         </div>
       </Card>
 
@@ -278,6 +277,7 @@ function AddCodesModal({ brands, partners, onClose, onSaved }) {
       <div style={{ fontFamily: F }}>
         {/* Firma + indirim başlığı */}
         <div className="mb-5 pb-5" style={{ borderBottom: `1px solid ${C.border}` }}>
+          {/* Site satırı logonun altında değil, seçim kutusunun hizasında (44px logo + 12px boşluk) */}
           <div className="flex items-end gap-3">
             <PartnerLogo p={{ name: brand?.name || '?', logoUrl: brand?.logoImage }} size={44} />
             <div className="flex-1 min-w-0">
@@ -286,14 +286,14 @@ function AddCodesModal({ brands, partners, onClose, onSaved }) {
             </div>
           </div>
           {brand && (
-            <div className="text-[12px] -mt-2 mb-3" style={{ color: C.textMid }}>
+            <div className="text-[12px] mt-[6px]" style={{ color: C.textMid, paddingLeft: 56 }}>
               Site: {website
                 ? <a href={website} target="_blank" rel="noopener noreferrer" className="font-semibold" style={{ color: C.gold }}>{website.replace(/^https?:\/\//, '')}</a>
                 : <span style={{ color: C.textLight }}>markada site adresi yok</span>}
               {existing && <span style={{ color: C.textLight }}> · Bu firma zaten anlaşmalı; kodlar mevcut listeye eklenir.</span>}
             </div>
           )}
-          <label className="block">
+          <label className="block mt-4">
             <span className="block text-[13px] font-semibold mb-[6px]" style={{ color: C.textMid }}>İndirim başlığı *</span>
             <input value={discountText} onChange={(e) => setDiscountText(e.target.value)} maxLength={60}
               placeholder="Örn. %15 indirim" className={inputCls} style={fieldStyle} />

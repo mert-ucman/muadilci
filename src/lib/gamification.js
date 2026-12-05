@@ -100,7 +100,8 @@ export const istanbulToday = () =>
 // AMBLEMİ (emblem) vardır. (Emoji YOK — metal kademeler çizili madalyon/taç ile.)
 export const BADGE_GROUPS = [
   {
-    key: 'kesif', name: 'Keşif', meta: 'İlk adımlar', shape: 'circle',
+    key: 'kesif', name: 'Keşif', meta: 'Yolculuğun başlangıcı', shape: 'circle',
+    desc: 'İlk değerlendirmenle kapı aralanır. Kokladıkça ve yazdıkça muadil dünyasını keşfetmeye başlarsın.',
     c1: '#46c684', c2: '#0f7a3e',
     badges: [
       { id: 'ilk-kesif',      label: 'İlk Keşif',      need: 1,  emblem: 'bottlecompass' },
@@ -109,7 +110,8 @@ export const BADGE_GROUPS = [
     ],
   },
   {
-    key: 'iz-surucu', name: 'İz Sürücü', meta: 'Takip & avcılık', shape: 'shield',
+    key: 'iz-surucu', name: 'İz Sürücü', meta: 'Kokunun peşinde', shape: 'shield',
+    desc: 'Tester kovalayan, notaların izini süren burunlar için. Kör alışın riskini başkaları adına sen göğüslersin.',
     c1: '#4bb4f0', c2: '#14508f',
     badges: [
       { id: 'tester-avcisi',       label: 'Tester Avcısı',       need: 25, emblem: 'crosshair' },
@@ -118,7 +120,8 @@ export const BADGE_GROUPS = [
     ],
   },
   {
-    key: 'ustalik', name: 'Ustalık', meta: 'Uzmanlaşma', shape: 'hex',
+    key: 'ustalik', name: 'Ustalık', meta: 'Burnun artık bir uzman', shape: 'hex',
+    desc: 'Yüzlerce karşılaştırmanın birikimi. Bir kokuyu tek nefeste notalarına ayırabilir, muadilini ilk dokunuşta tanırsın.',
     c1: '#a978f0', c2: '#46188f',
     badges: [
       { id: 'muadil-uzmani', label: 'Muadil Uzmanı', need: 100, emblem: 'diploma' },
@@ -127,7 +130,8 @@ export const BADGE_GROUPS = [
     ],
   },
   {
-    key: 'prestij', name: 'Prestij', meta: 'Metal kademeleri', shape: 'laurel',
+    key: 'prestij', name: 'Prestij', meta: 'Bronzdan altına', shape: 'laurel',
+    desc: 'Topluluğun emektar burunlarına ayrılmış metal kademeler. Her basamakta madalyon biraz daha parlar.',
     // Kademe kademe görkem artar (deco): ışın sayısı, iç halka, mücevher ve parıltı
     // arttıkça rozet daha "şaşaalı" olur.
     badges: [
@@ -137,7 +141,8 @@ export const BADGE_GROUPS = [
     ],
   },
   {
-    key: 'efsanevi', name: 'Efsanevi', meta: 'Zirve', shape: 'laurel',
+    key: 'efsanevi', name: 'Efsanevi', meta: 'Zirvedeki isim', shape: 'laurel',
+    desc: 'Bin değerlendirmeyle adını Muadilci tarihine yazdırırsın. Altından da değerli, yalnızca en tutkulu burunlara.',
     badges: [
       // Efsane: metal değil MÜCEVHER — altından da değerli, zümrüt yeşili; tepede taç + en yoğun süsleme
       { id: 'muadilci-efsanesi', label: 'Muadilci Efsanesi', need: 1000, emblem: 'crown', c1: '#3fe0a0', c2: '#0a5e3e', deco: { rays: 16, ring: 2, gems: 5, sparks: 4 } },

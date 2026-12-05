@@ -37,3 +37,6 @@ export const CLAIM_STATUS = {
   refunded: { label: 'MP iade edildi', color: 'blue' },
   report_rejected: { label: 'Talep reddedildi', color: 'red' },
 };
+// Admin › Kullanıcılar: elle MP/XP ve hediye kupon (ikisi de Authenticator kodu ister)
+export const adminAdjustBalanceFn = httpsCallable(fns, 'adminAdjustBalance');
+export const adminGiftCouponFn = httpsCallable(fns, 'adminGiftCoupon');

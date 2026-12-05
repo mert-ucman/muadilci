@@ -28,7 +28,7 @@ const { onDocumentWritten, onDocumentDeleted } = require('firebase-functions/v2/
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const admin = require('firebase-admin');
 // Modüler import: emulator'da admin.firestore.FieldValue proxy'si çalışmıyor
-const { FieldValue } = require('firebase-admin/firestore');
+const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
@@ -849,3 +849,134 @@ exports.leaderboard = onRequest(
     }
   },
 );
+
+// ════════════════════════════════════════════════════════════════════════════
+//  4) Admin › Kullanıcılar: elle MP/XP düzenleme + hediye kupon
+//     İkisi de her çağrıda geçerli Authenticator (TOTP) kodu ister.
+// ════════════════════════════════════════════════════════════════════════════
+const ADJUST_MAX = 100000;
+const adminDisplayName = (u) => (u?.username ? `@${u.username}` : (u?.name || 'admin'));
+
+// Elle MP/XP: artı ya da eksi. Bakiye 0'ın altına inemez (reddedilir).
+// XP yalnızca xpTotal'a işlenir — haftalık yarış (xpWeekly) etkilenmez.
+exports.adminAdjustBalance = onCall({ region: REGION, enforceAppCheck: ENFORCE_APP_CHECK }, async (request) => {
+  const db = admin.firestore();
+  await requireAdmin(db, request.auth);
+  const userId = String(request.data?.userId || '').trim();
+  const mpDelta = Number(request.data?.mpDelta || 0);
+  const xpDelta = Number(request.data?.xpDelta || 0);
+  const reason = String(request.data?.reason || '').trim();
+  if (!userId) throw new HttpsError('invalid-argument', 'Kullanıcı seçilmedi.');
+  for (const [n, label] of [[mpDelta, 'MP'], [xpDelta, 'XP']]) {
+    if (!Number.isInteger(n) || Math.abs(n) > ADJUST_MAX) {
+      throw new HttpsError('invalid-argument', `${label} değişimi -${ADJUST_MAX} ile ${ADJUST_MAX} arası tam sayı olmalı.`);
+    }
+  }
+  if (!mpDelta && !xpDelta) throw new HttpsError('invalid-argument', 'MP ya da XP için bir değişim gir.');
+  if (reason.length < 3 || reason.length > 200) throw new HttpsError('invalid-argument', 'Gerekçe 3–200 karakter olmalı.');
+  if (!(await consumeTotp(db, request.auth.uid, request.data?.totpCode))) {
+    throw new HttpsError('invalid-argument', 'Authenticator kodu hatalı.');
+  }
+
+  const userRef = db.collection('users').doc(userId);
+  const adminSnap = await db.collection('users').doc(request.auth.uid).get();
+  const byName = adminDisplayName(adminSnap.data());
+  const out = await db.runTransaction(async (tx) => {
+    const uSnap = await tx.get(userRef);
+    if (!uSnap.exists || uSnap.data().deleted) throw new HttpsError('not-found', 'Kullanıcı bulunamadı.');
+    const u = uSnap.data();
+    const before = { mp: u.mp || 0, xpTotal: u.xpTotal || 0 };
+    const after = { mp: before.mp + mpDelta, xpTotal: before.xpTotal + xpDelta };
+    if (after.mp < 0) throw new HttpsError('failed-precondition', `Bakiye eksiye düşemez: kullanıcının ${before.mp} MP'si var.`);
+    if (after.xpTotal < 0) throw new HttpsError('failed-precondition', `XP eksiye düşemez: kullanıcının ${before.xpTotal} XP'si var.`);
+    tx.update(userRef, after);
+    tx.set(db.collection('balanceAdjustments').doc(), {
+      userId, mpDelta, xpDelta, reason, before, after,
+      by: request.auth.uid, byName, at: FieldValue.serverTimestamp(),
+    });
+    return { ...after, xpWeekly: u.xpWeekly || 0, badges: u.badges || [] };
+  });
+
+  if (xpDelta) {
+    await mirrorPublic(db, userId, { uid: userId, xpTotal: out.xpTotal });
+    await markLeaderboardDirty(db);
+  }
+  const parts = [];
+  if (mpDelta) parts.push(`${mpDelta > 0 ? '+' : ''}${mpDelta} MP`);
+  if (xpDelta) parts.push(`${xpDelta > 0 ? '+' : ''}${xpDelta} XP`);
+  try {
+    await db.collection('notifications').add({
+      type: 'balance_adjusted', forStaff: false, userId,
+      text: `Hesabında yönetici düzenlemesi yapıldı: ${parts.join(', ')}.`,
+      url: '/profil', read: false, createdAt: FieldValue.serverTimestamp(),
+    });
+  } catch (e) {
+    console.error('Bakiye bildirimi yazılamadı:', e.message);
+  }
+  return { mp: out.mp, xpTotal: out.xpTotal };
+});
+
+// Hediye kupon: admin kodu kendisi yazar; kimsenin MP'si düşmez, firma havuzuna dokunmaz.
+// Firma = muadil markası (ad/logo/site markadan). Kullanıcının Kuponlarım'ına gift:true ile düşer.
+function giftExpiry(d) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return null;
+  const t = new Date(`${d}T23:59:59+03:00`);
+  return Number.isNaN(t.getTime()) ? null : Timestamp.fromDate(t);
+}
+exports.adminGiftCoupon = onCall({ region: REGION, enforceAppCheck: ENFORCE_APP_CHECK }, async (request) => {
+  const db = admin.firestore();
+  await requireAdmin(db, request.auth);
+  const userId = String(request.data?.userId || '').trim();
+  const brandId = String(request.data?.brandId || '').trim();
+  const code = String(request.data?.couponCode || '').trim();
+  const description = String(request.data?.description || '').trim();
+  const expiresAt = giftExpiry(String(request.data?.expiresOn || ''));
+  if (!userId) throw new HttpsError('invalid-argument', 'Kullanıcı seçilmedi.');
+  if (!brandId) throw new HttpsError('invalid-argument', 'Firma seçilmedi.');
+  if (code.length < 3 || code.length > 64) throw new HttpsError('invalid-argument', 'Kupon kodu 3–64 karakter olmalı.');
+  if (description.length < 3 || description.length > 120) throw new HttpsError('invalid-argument', 'Açıklama 3–120 karakter olmalı.');
+  if (!expiresAt) throw new HttpsError('invalid-argument', 'Son kullanma tarihi seçilmedi.');
+  if (expiresAt.toMillis() < Date.now()) throw new HttpsError('invalid-argument', 'Son kullanma tarihi geçmiş olamaz.');
+
+  const [uSnap, bSnap, adminSnap] = await Promise.all([
+    db.collection('users').doc(userId).get(),
+    db.collection('brands').doc(brandId).get(),
+    db.collection('users').doc(request.auth.uid).get(),
+  ]);
+  if (!uSnap.exists || uSnap.data().deleted) throw new HttpsError('not-found', 'Kullanıcı bulunamadı.');
+  if (!bSnap.exists) throw new HttpsError('not-found', 'Marka bulunamadı.');
+  if (!(await consumeTotp(db, request.auth.uid, request.data?.totpCode))) {
+    throw new HttpsError('invalid-argument', 'Authenticator kodu hatalı.');
+  }
+  const b = bSnap.data();
+  const site = String(b.website || '').trim();
+  const websiteUrl = !site || site === 'website yok' ? '' : (/^https?:\/\//i.test(site) ? site : `https://${site}`);
+  const claimRef = db.collection('couponClaims').doc();
+  await claimRef.set({
+    userId,
+    gift: true,
+    partnerId: brandId,
+    partnerName: b.name || '',
+    partnerLogo: b.logoImage || null,
+    discountText: description,
+    howToUse: '',
+    websiteUrl,
+    code,
+    costMp: 0,
+    expiresAt,
+    status: 'active',
+    giftedBy: request.auth.uid,
+    giftedByName: adminDisplayName(adminSnap.data()),
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  try {
+    await db.collection('notifications').add({
+      type: 'coupon_gift', forStaff: false, userId,
+      text: `Sana hediye kupon tanımlandı: ${b.name || 'Kupon'} — ${description}`,
+      url: '/profil?tab=coupons', read: false, createdAt: FieldValue.serverTimestamp(),
+    });
+  } catch (e) {
+    console.error('Hediye kupon bildirimi yazılamadı:', e.message);
+  }
+  return { claimId: claimRef.id };
+});

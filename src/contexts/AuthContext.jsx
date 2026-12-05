@@ -25,6 +25,7 @@ import {
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { auth, db } from '@/lib/firebase';
+import { syncPublicPrivacy } from '@/lib/publicProfile';
 import { uploadDataURL, deleteImageByUrl } from '@/lib/storage';
 import { containsProfanity } from '@/utils/profanity';
 import { writeActivityLog, updatePresence } from '@/lib/activityLog';
@@ -93,6 +94,8 @@ async function fetchOrCreateUserDoc(firebaseUser, extraData = {}) {
     const d = snap.data();
     // Mevcut kullanıcı için publicProfiles'ı güncel tut
     syncPublicProfile(firebaseUser.uid, { uid: firebaseUser.uid, name: d.name, username: d.username || null, photoURL: d.photoURL || null, role: d.role || 'user' });
+    // Gizlilik ayarına göre hakkında / katılım tarihi / favoriler (kapalıysa silinir)
+    syncPublicPrivacy(firebaseUser.uid, d).catch(() => {});
     return d;
   }
 
@@ -110,6 +113,7 @@ async function fetchOrCreateUserDoc(firebaseUser, extraData = {}) {
   };
   await setDoc(ref, userData);
   syncPublicProfile(firebaseUser.uid, { uid: firebaseUser.uid, name, username: userData.username, photoURL: userData.photoURL, role: 'user' });
+  syncPublicPrivacy(firebaseUser.uid, userData).catch(() => {});
   return userData;
 }
 

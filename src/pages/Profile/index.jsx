@@ -16,6 +16,7 @@ import { ReviewDeletionModal } from '@/components/shared/ReviewDeletionModal';
 import { ListsTab } from './ListsTab';
 import { CouponsTab } from './CouponsTab';
 import { RequestsTab } from './RequestsTab';
+import { PrivacyTab } from './PrivacyTab';
 import { CouponModal } from '@/components/shared/CouponModal';
 import { Sparkles, Gem, ShieldCheck, Crown, User, LogOut, Star, MessageSquare, Heart, ListChecks, Share, Calendar, Check, Trophy, UserRound, X, MoreVertical, Pencil, Mail, Globe, IdCard, Share2, Ticket, Inbox } from 'lucide-react';
 
@@ -52,8 +53,9 @@ const TABS = [
   { k: 'lists', l: 'Listelerim' },
   { k: 'coupons', l: 'Kuponlarım' },
   { k: 'requests', l: 'Taleplerim' },
+  { k: 'privacy', l: 'Gizlilik' },
 ];
-const TAB_ICONS = { info: UserRound, achievements: Trophy, favorites: Heart, reviews: MessageSquare, lists: ListChecks, coupons: Ticket, requests: Inbox };
+const TAB_ICONS = { info: UserRound, achievements: Trophy, favorites: Heart, reviews: MessageSquare, lists: ListChecks, coupons: Ticket, requests: Inbox, privacy: ShieldCheck };
 
 // ── Profil başlığı bileşenleri (koyu zemin) ──────────────────────────────────
 // Lucide ikonları — StatTile/RolePill API'siyle uyumlu sarmalayıcılar (c = renk, s = boyut)
@@ -426,7 +428,7 @@ export function ProfilePage({ queryParams }) {
   const { w, sm, xs } = useW();
   const { comments, perfumes, muadilPerfumes, brands, noImageUrl, updateUser, getUserFavoriteBrands, toggleBrandFavorite, getUserFavoritePerfumes, togglePerfumeFavorite, getUserFavoriteMuadils, toggleMuadilFavorite, getUserFavoriteComps, toggleCompFavorite, deleteComment } = useData();
 
-  const tabInit = ['achievements', 'favorites', 'reviews', 'lists', 'coupons', 'requests'].includes(queryParams?.tab) ? queryParams.tab : 'info';
+  const tabInit = ['achievements', 'favorites', 'reviews', 'lists', 'coupons', 'requests', 'privacy'].includes(queryParams?.tab) ? queryParams.tab : 'info';
   const [tab, setTab] = useState(tabInit);
   const [tabMenuOpen, setTabMenuOpen] = useState(false);
   const tabMenuRef = useRef(null);
@@ -1424,9 +1426,10 @@ export function ProfilePage({ queryParams }) {
           );
         })()}
         {tab === 'coupons' && (
-          <CouponsTab userId={user.uid} sm={sm} onOpenCouponModal={openCoupons} onShowRequests={() => setTab('requests')} />
+          <CouponsTab userId={user.uid} sm={sm} mp={user.mp || 0} econ={econ} onOpenCouponModal={openCoupons} onShowRequests={() => setTab('requests')} />
         )}
         {tab === 'requests' && <RequestsTab userId={user.uid} sm={sm} />}
+        {tab === 'privacy' && <PrivacyTab user={user} sm={sm} navigate={navigate} />}
         <Modal open={verifyWarn} onClose={() => setVerifyWarn(false)} title="Hesabını doğrula" width="440px">
           <div style={{ fontFamily: F }}>
             <p className="text-[14px] mt-0 mb-2" style={{ color: C.text }}>

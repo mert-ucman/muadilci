@@ -6,6 +6,7 @@ import {
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { db, USE_EMULATORS } from '@/lib/firebase';
+import { syncPublicPrivacy } from '@/lib/publicProfile';
 import { deleteImageByUrl } from '@/lib/storage';
 import { useAuth } from './AuthContext';
 import { useRouter } from './RouterContext';
@@ -733,6 +734,8 @@ export function DataProvider({ children }) {
     const pub = {};
     if (d.name !== undefined) pub.name = d.name;
     if (Object.keys(pub).length) setDoc(doc(db, 'publicProfiles', id), pub, { merge: true }).catch(() => {});
+    // Hakkında yazısı ya da gizlilik ayarı değiştiyse herkese açık yansımayı tazele
+    if (d.bio !== undefined || d.privacy !== undefined) await syncPublicPrivacy(id).catch(() => {});
   };
   const deleteUser = async (id) => {
     // 1. Kullanıcı verisini al (kullanıcı adı için)
@@ -893,6 +896,10 @@ export function DataProvider({ children }) {
     batch.update(ref, { [field]: next });
     if (targetCol) batch.update(docRef(targetCol, String(itemId)), { likes: increment(adding ? 1 : -1) });
     await batch.commit();
+    // Favoriler herkese açıksa profildeki yansımayı da güncelle
+    if (snap.data().privacy?.favorites && (field === 'favPerfumes' || field === 'favMuadils')) {
+      syncPublicPrivacy(userId, { ...snap.data(), [field]: next }).catch(() => {});
+    }
     const delta = adding ? 1 : -1;
     if (targetCol === 'perfumes') setPerfumes((prev) => prev.map((p) => String(p.id) === String(itemId) ? { ...p, likes: (p.likes ?? 0) + delta } : p));
     else if (targetCol === 'muadils') setMuadil((prev) => prev.map((m) => String(m.id) === String(itemId) ? { ...m, likes: (m.likes ?? 0) + delta } : m));

@@ -5,11 +5,13 @@ import { fileToResizedDataURL } from '@/utils/image';
 import { uploadDataURL } from '@/lib/storage';
 import { listenMyClaims, reportCouponCodeFn, CLAIM_STATUS, REPORT_IMAGE_COUNT } from '@/lib/coupons';
 import { PartnerLogo } from '@/components/shared/CouponModal';
+import { codeRights } from '@/lib/gamification';
+import { Gift } from 'lucide-react';
 
 const fmtDate = (ts) => (ts?.toDate ? ts.toDate().toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 
-// Profil › Kuponlarım — alınan kodlar + "Kod çalışmadı" talebi
-export function CouponsTab({ userId, sm, onOpenCouponModal, onShowRequests }) {
+// Profil › Kuponlarım — bakiye + "Kupon Al" (her zaman), alınan kodlar + "Kod çalışmadı" talebi
+export function CouponsTab({ userId, sm, mp = 0, econ, onOpenCouponModal, onShowRequests }) {
   const [claims, setClaims] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
   const [reportFor, setReportFor] = useState(null);
@@ -20,17 +22,33 @@ export function CouponsTab({ userId, sm, onOpenCouponModal, onShowRequests }) {
     try { await navigator.clipboard.writeText(c.code); setCopiedId(c.id); setTimeout(() => setCopiedId(null), 2000); } catch { /* izin yok */ }
   };
 
-  if (claims === null) return <div className="text-center py-10 text-[13px]" style={{ color: C.textLight }}>Yükleniyor…</div>;
+  const rights = codeRights(mp, econ);
 
   return (
     <div className="flex flex-col gap-3" style={{ fontFamily: F }}>
-      {!claims.length && (
-        <div className="text-center" style={{ padding: sm ? '40px 20px' : '60px', color: C.textLight }}>
-          <div className="mb-3">Henüz kupon almadın.</div>
-          <Btn size="sm" onClick={onOpenCouponModal}>Kupon Al</Btn>
+      {/* Bakiye şeridi — kupon alınmış olsa da her zaman görünür */}
+      <div className="flex items-center justify-between gap-3 flex-wrap rounded-[14px]"
+        style={{ background: C.goldBg, border: `1px solid ${C.goldBorder}`, padding: sm ? '12px 14px' : '14px 18px' }}>
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[.05em]" style={{ color: C.gold }}>Muadilci Puanı</div>
+          <div className="text-[20px] font-black text-(--color-navy)" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {mp} <span className="text-[12px] font-semibold text-(--color-text-light)">MP</span>
+          </div>
+          <div className="text-[12px] font-semibold mt-[2px]" style={{ color: rights > 0 ? C.green : C.textLight }}>
+            {rights > 0 ? `${rights} indirim kodu hakkın var` : `${econ.codeCostMp} MP = 1 İndirim Kodu Hakkı`}
+          </div>
+        </div>
+        <Btn size="sm" onClick={onOpenCouponModal}>Kupon Al</Btn>
+      </div>
+
+      {claims === null && <div className="text-center py-10 text-[13px]" style={{ color: C.textLight }}>Yükleniyor…</div>}
+      {claims && !claims.length && (
+        <div className="text-center text-[13px]" style={{ padding: sm ? '32px 20px' : '48px', color: C.textLight }}>
+          Henüz kupon almadın.
         </div>
       )}
-      {claims.map((c) => {
+      {(claims || []).map((c) => {
+        if (c.gift) return <GiftCouponCard key={c.id} c={c} sm={sm} copied={copiedId === c.id} onCopy={() => copy(c)} />;
         const st = CLAIM_STATUS[c.status] || CLAIM_STATUS.active;
         const usable = c.status === 'active' || c.status === 'report_rejected';
         return (
@@ -82,6 +100,59 @@ export function CouponsTab({ userId, sm, onOpenCouponModal, onShowRequests }) {
       })}
 
       <ReportModal claim={reportFor} userId={userId} onClose={() => setReportFor(null)} onSent={onShowRequests} />
+    </div>
+  );
+}
+
+// Admin'in gönderdiği hediye kupon: koyu bilet başlığı + altın gövde. MP harcanmadığı için
+// "Kod çalışmadı" talebi yok.
+function GiftCouponCard({ c, sm, copied, onCopy }) {
+  const expired = c.expiresAt && c.expiresAt.toMillis() < Date.now();
+  const pad = sm ? '14px 16px' : '18px 22px';
+  return (
+    <div className="rounded-[16px] overflow-hidden" style={{ border: `1px solid ${C.goldBorder}`, boxShadow: '0 6px 20px rgba(184,150,90,.18)', opacity: expired ? 0.7 : 1 }}>
+      {/* Bilet başlığı */}
+      <div className="flex items-center justify-between gap-2" style={{ background: `linear-gradient(120deg,${C.navy},${C.navyLight})`, padding: sm ? '9px 16px' : '10px 22px' }}>
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center justify-center rounded-full w-[24px] h-[24px]" style={{ background: `linear-gradient(135deg,${C.gold},${C.goldLight})` }}>
+            <Gift size={13} color="#fff" strokeWidth={2.4} />
+          </span>
+          <span className="text-[11px] font-bold uppercase tracking-[.14em]" style={{ color: C.goldLight }}>Hediye Kupon</span>
+        </div>
+        <span className="text-[11px] font-semibold" style={{ color: 'rgba(255,255,255,.65)' }}>Muadilci'den sana</span>
+      </div>
+      {/* Bilet delikleri: başlık ile gövde arasındaki kesik çizgi */}
+      <div className="relative h-0" style={{ borderTop: `1px dashed ${C.goldBorder}` }}>
+        <span className="absolute -left-[9px] -top-[9px] w-[18px] h-[18px] rounded-full" style={{ background: 'var(--color-bg, #faf9f7)', border: `1px solid ${C.goldBorder}` }} />
+        <span className="absolute -right-[9px] -top-[9px] w-[18px] h-[18px] rounded-full" style={{ background: 'var(--color-bg, #faf9f7)', border: `1px solid ${C.goldBorder}` }} />
+      </div>
+      <div style={{ background: `linear-gradient(160deg,#fffdf9,${C.goldBg})`, padding: pad }}>
+        <div className="flex gap-3 items-start">
+          <PartnerLogo p={{ name: c.partnerName, logoUrl: c.partnerLogo }} size={44} />
+          <div className="flex-1 min-w-0">
+            <div className="font-bold text-(--color-navy) text-[15px]">{c.partnerName}</div>
+            {c.discountText && <div className="text-[18px] font-black mt-[2px]" style={{ color: C.gold }}>{c.discountText}</div>}
+            <div className="text-[12px] mt-[2px]" style={{ color: C.textLight }}>
+              {fmtDate(c.createdAt)}
+              {c.expiresAt && (
+                <span style={{ color: expired ? C.red : C.textLight }}>
+                  {' · '}Son kullanma: {fmtDate(c.expiresAt)}{expired ? ' (süresi doldu)' : ''}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-stretch gap-2 mt-3 flex-wrap">
+          <div className="flex-1 min-w-[160px] rounded-[10px] px-3 py-2 text-[16px] font-black tracking-[.08em] select-all break-all"
+            style={{ background: '#fff', border: `1.5px dashed ${C.gold}`, color: expired ? C.textLight : C.text }}>
+            {c.code}
+          </div>
+          {!expired && <Btn size="sm" onClick={onCopy}>{copied ? 'Kopyalandı' : 'Kopyala'}</Btn>}
+        </div>
+        {c.websiteUrl && /^https?:\/\//.test(c.websiteUrl) && !expired && (
+          <a href={c.websiteUrl} target="_blank" rel="noopener noreferrer" className="inline-block text-[12px] font-semibold mt-3" style={{ color: C.gold }}>Siteye git →</a>
+        )}
+      </div>
     </div>
   );
 }

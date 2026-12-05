@@ -40,9 +40,13 @@ service cloud.firestore {
         allow read, write: if isOwner(uid);
       }
 
-      // Parfüm listeleri alt-koleksiyonu (herkese okunabilir, sadece sahip yazabilir)
+      // Parfüm listeleri alt-koleksiyonu: sahip her zaman okur; diğerleri yalnızca
+      // sahibi profil gizliliğinde listeleri kapatmadıysa (publicProfiles.privacy.lists).
+      // Sadece sahip yazabilir.
       match /perfumeLists/{listId} {
-        allow read: if true;
+        allow read: if isOwner(uid)
+                    || !exists(/databases/$(database)/documents/publicProfiles/$(uid))
+                    || get(/databases/$(database)/documents/publicProfiles/$(uid)).data.get('privacy', {}).get('lists', true) != false;
         allow write: if isOwner(uid);
       }
     }
@@ -101,6 +105,12 @@ service cloud.firestore {
     }
     match /couponReports/{claimId} {
       allow read: if isAdmin() || (isAuth() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+    // Admin'in elle MP/XP düzenlemeleri (denetim kaydı): yalnız admin okur,
+    // yazma yalnızca adminAdjustBalance ile.
+    match /balanceAdjustments/{id} {
+      allow read: if isAdmin();
       allow write: if false;
     }
 

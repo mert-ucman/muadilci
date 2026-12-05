@@ -13,6 +13,7 @@ import { db } from '@/lib/firebase';
 import { ActivityTab } from './ActivityTab';
 import { BrandProfilesTab } from './BrandProfilesTab';
 import { SecurityTab } from './SecurityTab';
+import { UserEconomyPanel } from './UserEconomyPanel';
 import { EconomyTab } from './EconomyTab';
 import { PartnersTab, CouponReportsTab } from './CouponsAdminTabs';
 import { collection, query, where, getDocs, writeBatch, doc } from 'firebase/firestore';
@@ -2817,12 +2818,14 @@ export function AdminPanel() {
               </div>
               <TableScrollHint />
               <div className="overflow-x-auto scroll-x">
-                <table className="w-full min-w-[700px] border-collapse">
+                <table className="w-full min-w-[820px] border-collapse">
                   <thead><tr className="bg-[#f9f9fb]">
                     <th style={thBase}>Kullanıcı</th>
                     <th style={thBase}>Kullanıcı Adı</th>
                     <th style={thBase}>E-posta</th>
                     <th style={thBase}>Rol</th>
+                    <th style={thBase}>MP</th>
+                    <th style={thBase}>XP</th>
                     <th style={thBase}>Durum</th>
                     <th style={thBase}>Üyelik Tarihi</th>
                     <th style={thBase}>Silinme Tarihi</th>
@@ -2846,6 +2849,8 @@ export function AdminPanel() {
                         <td className="px-[14px] py-[11px] text-[13px] text-(--color-text-mid)">{u.username ? `@${u.username}` : '—'}</td>
                         <td className="px-[14px] py-[11px] text-[13px] text-(--color-text-mid)">{u.email}</td>
                         <td style={tdStyle}><Badge color={RC[u.role] || 'gold'}>{RL[u.role] || u.role}</Badge></td>
+                        <td className="px-[14px] py-[11px] text-[13px] font-semibold text-(--color-text)" style={{ fontVariantNumeric: 'tabular-nums' }}>{u.mp || 0}</td>
+                        <td className="px-[14px] py-[11px] text-[13px] text-(--color-text-mid)" style={{ fontVariantNumeric: 'tabular-nums' }}>{u.xpTotal || 0}</td>
                         <td style={tdStyle}>
                           {u.deleted
                             ? <Badge color="gray">Silindi</Badge>
@@ -2859,7 +2864,7 @@ export function AdminPanel() {
                             sm ? (
                               <Btn size="sm" variant="navy" style={{ whiteSpace: 'nowrap' }} onClick={() => setUam({ open: true, user: u, step: 'actions', action: null, loading: false, error: '' })}>İşlem Yap</Btn>
                             ) : (
-                              <div className="flex gap-1.5 flex-wrap">
+                              <div className="flex gap-1.5 flex-nowrap whitespace-nowrap">
                                 <Btn size="sm" variant={u.role === 'moderator' ? 'orange' : 'navy'} onClick={() => updateUser(u.id, { role: u.role === 'moderator' ? 'user' : 'moderator' })}>{u.role === 'moderator' ? 'Mod. Al' : 'Mod. Ver'}</Btn>
                                 <Btn size="sm" variant={u.active ? 'danger' : 'success'} onClick={() => updateUser(u.id, { active: !u.active })}>{u.active ? 'Dondur' : 'Aktif Et'}</Btn>
                                 <Btn size="sm" variant="danger" onClick={() => setUam({ open: true, user: u, step: 'confirm', action: 'delete', loading: false, error: '' })}>Sil</Btn>
@@ -2869,7 +2874,7 @@ export function AdminPanel() {
                         </td>
                       </tr>
                     ))}
-                    {!displayed.length && <tr><td colSpan={8} className="px-[14px] py-8 text-center text-(--color-text-light)">Sonuç bulunamadı.</td></tr>}
+                    {!displayed.length && <tr><td colSpan={10} className="px-[14px] py-8 text-center text-(--color-text-light)">Sonuç bulunamadı.</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -3659,6 +3664,8 @@ export function AdminPanel() {
                   </div>
                 </div>
               </div>
+              {/* Canlı kullanıcı belgesi: düzenleme sonrası MP/XP anında güncellensin */}
+              <UserEconomyPanel user={users.find((x) => x.id === selUser.id) || selUser} />
               <div className="mb-[18px]">
                 <div className="text-xs font-bold text-(--color-navy) mb-[10px] tracking-[.05em]">OTURUM BİLGİLERİ</div>
                 <div className="grid grid-cols-2 gap-2">

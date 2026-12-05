@@ -4,6 +4,7 @@
 import { useId, useState, useRef, useEffect } from 'react';
 import { C, F } from '@/constants/theme';
 import { BADGE_GROUPS, BADGES, BADGE_ORDER, LEVELS, levelFor } from '@/lib/gamification';
+import { Compass, Footprints, GraduationCap, Medal, Crown } from 'lucide-react';
 
 // Çerçeve geometrileri
 const HEX = '50,4 91,27 91,73 50,96 9,73 9,27';
@@ -410,6 +411,46 @@ export function LevelLadder({ xpTotal = 0 }) {
   );
 }
 
+// Rozet grubu başlığı: grubun renginde ikon, ad + slogan, açıklama, aralık ve ilerleme.
+// Hem kendi profilde (BadgeCollection) hem herkese açık profilde kullanılır.
+const GROUP_ICON = { kesif: Compass, 'iz-surucu': Footprints, ustalik: GraduationCap, prestij: Medal, efsanevi: Crown };
+export function BadgeGroupHeader({ group, unlocked, sm = false }) {
+  const total = group.badges.length;
+  const c1 = group.c1 || group.badges[group.badges.length - 1].c1;
+  const c2 = group.c2 || group.badges[group.badges.length - 1].c2;
+  const Icon = GROUP_ICON[group.key] || Medal;
+  const lo = group.badges[0].need, hi = group.badges[total - 1].need;
+  const done = unlocked >= total;
+  return (
+    <div style={{ fontFamily: F }}>
+      <div className="flex items-center gap-3">
+        <span className="shrink-0 flex items-center justify-center rounded-[12px]"
+          style={{ width: sm ? 38 : 44, height: sm ? 38 : 44, background: `linear-gradient(135deg,${c1},${c2})`, boxShadow: `0 6px 16px ${c2}40, inset 0 1px 0 rgba(255,255,255,.35)` }}>
+          <Icon size={sm ? 18 : 21} color="#fff" strokeWidth={2.2} />
+        </span>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <span className="font-extrabold text-(--color-navy)" style={{ fontSize: sm ? 15 : 17 }}>{group.name}</span>
+            <span className="text-[11px] font-bold uppercase tracking-[.08em]" style={{ color: c2 }}>{group.meta}</span>
+          </div>
+          <div className="text-[12px] mt-[2px]" style={{ color: C.textLight }}>
+            {lo === hi ? `${lo} değerlendirme` : `${lo}–${hi} değerlendirme`}
+          </div>
+        </div>
+        <div className="shrink-0 text-right">
+          <div className="text-[13px] font-extrabold" style={{ color: done ? c2 : C.textMid, fontVariantNumeric: 'tabular-nums' }}>
+            {done ? 'Tamamlandı' : `${unlocked}/${total}`}
+          </div>
+          <div className="mt-[5px] h-[5px] rounded-full overflow-hidden ml-auto" style={{ width: sm ? 56 : 72, background: C.surface }}>
+            <div style={{ width: `${(unlocked / total) * 100}%`, height: '100%', background: `linear-gradient(90deg,${c1},${c2})` }} />
+          </div>
+        </div>
+      </div>
+      {group.desc && <p className="m-0 mt-3 text-[13px] leading-[1.6]" style={{ color: C.textMid, maxWidth: '72ch' }}>{group.desc}</p>}
+    </div>
+  );
+}
+
 // Profil vitrini — 13 kilometre taşını gruplayarak gösterir; kilit durumu ve
 // ilerleme onaylı yorum sayısına göre hesaplanır (id değişiminden etkilenmez).
 export function BadgeCollection({ approvedReviewCount = 0, sm = false }) {
@@ -428,9 +469,8 @@ export function BadgeCollection({ approvedReviewCount = 0, sm = false }) {
 
       {BADGE_GROUPS.map((g) => (
         <div key={g.key} className="mb-6">
-          <div className="flex items-baseline gap-2 mb-3 pb-[6px] border-b border-(--color-border)">
-            <span className="text-[14px] font-extrabold text-(--color-navy)" style={{ fontFamily: F }}>{g.name}</span>
-            <span className="text-[12px] text-(--color-text-light)">{g.meta}</span>
+          <div className="mb-4 pb-4 border-b border-(--color-border)">
+            <BadgeGroupHeader group={g} sm={sm} unlocked={g.badges.filter((b) => approvedReviewCount >= b.need).length} />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: sm ? (g.badges.length === 1 ? 'repeat(3, minmax(0, 1fr))' : `repeat(${Math.min(g.badges.length, 4)}, minmax(0, 1fr))`) : 'repeat(auto-fill, 165px)', justifyContent: sm ? 'start' : (g.badges.length === 1 ? 'center' : 'start'), gap: sm ? '8px' : '12px' }}>
             {g.badges.map((b) => {

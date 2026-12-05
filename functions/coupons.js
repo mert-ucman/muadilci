@@ -233,6 +233,8 @@ exports.reportCouponCode = onCall(opts, async (request) => {
     if (!cSnap.exists || cSnap.data().userId !== auth.uid) throw new HttpsError('not-found', 'Kupon bulunamadı.');
     const u = uSnap.exists ? uSnap.data() : {};
     const c = cSnap.data();
+    // Hediye kuponda MP harcanmadı → iade edilecek bir şey yok, talep açılmaz
+    if (c.gift === true) throw new HttpsError('failed-precondition', 'Hediye kuponlar için talep açılamaz.');
     if (c.status !== 'active' || rSnap.exists) throw new HttpsError('failed-precondition', 'Bu kupon için zaten bir talep gönderilmiş.');
     tx.update(claimRef, { status: 'reported' });
     tx.set(reportRef, {
