@@ -18,6 +18,7 @@ import { CouponsTab } from './CouponsTab';
 import { RequestsTab } from './RequestsTab';
 import { PrivacyTab } from './PrivacyTab';
 import { CouponModal } from '@/components/shared/CouponModal';
+import { LevelDot } from '@/components/shared/LevelDot';
 import { Sparkles, Gem, ShieldCheck, Crown, User, LogOut, Star, MessageSquare, Heart, ListChecks, Share, Calendar, Check, Trophy, UserRound, X, MoreVertical, Pencil, Mail, Globe, IdCard, Share2, Ticket, Inbox } from 'lucide-react';
 
 function getCroppedImg(src, pixelCrop, outputSize = 300) {
@@ -75,9 +76,9 @@ const ROLE_META = {
 function RolePill({ role }) {
   const m = ROLE_META[role] || ROLE_META.user;
   return (
-    <span className="inline-flex items-center" style={{ height: '32px', gap: '7px', padding: '0 13px 0 11px', borderRadius: '99px', background: m.bg, border: `1px solid ${m.bd}` }}>
-      <m.Icon c={m.c} s={16} />
-      <span style={{ fontSize: '12px', fontWeight: 800, lineHeight: 1, color: m.c, letterSpacing: '.01em', fontFamily: F }}>{m.label}</span>
+    <span className="inline-flex items-center shrink-0" style={{ height: '26px', gap: '6px', padding: '0 11px 0 9px', borderRadius: '99px', background: m.bg, border: `1px solid ${m.bd}` }}>
+      <m.Icon c={m.c} s={13} />
+      <span style={{ fontSize: '11.5px', fontWeight: 800, lineHeight: 1, color: m.c, letterSpacing: '.02em', fontFamily: F }}>{m.label}</span>
     </span>
   );
 }
@@ -125,7 +126,7 @@ function StatTile({ Icon, label, value, gold }) {
 
 // Çıkış butonu — sade; hover'da canlı kırmızı gradient + glow
 // Dairesel "⋮" menü butonu — açılan panelde Çıkış Yap bulunur (dışarı tıklayınca kapanır)
-function MoreMenu({ onLogout }) {
+function MoreMenu({ onLogout, compact }) {
   const [open, setOpen] = useState(false);
   const [h, setH] = useState(false);
   const ref = useRef(null);
@@ -143,7 +144,7 @@ function MoreMenu({ onLogout }) {
       <button type="button" onClick={() => setOpen((o) => !o)} onMouseEnter={() => setH(true)} onMouseLeave={() => setH(false)}
         aria-label="Daha fazla" aria-haspopup="menu" aria-expanded={open}
         style={{
-          width: '38px', height: '38px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+          width: compact ? '34px' : '38px', height: compact ? '34px' : '38px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
           cursor: 'pointer', color: hot ? '#fff' : 'rgba(255,255,255,.82)',
           background: hot ? '#161616' : '#000',
           border: `1px solid rgba(255,255,255,${hot ? '.28' : '.18'})`, transition: 'all .2s ease',
@@ -174,24 +175,55 @@ function memberSince(createdAt) {
   return new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' }).format(d);
 }
 
-// Floating stats bar istatistik öğesi (ikon + sayı + etiket)
-function StatItem({ Icon, value, label, compact }) {
-  const circle = compact ? 30 : 34;
+const fmtInt = (n) => new Intl.NumberFormat('tr-TR').format(n);
+
+// Başlık metrik hücresi: küçük büyük-harf etiket + ikon üstte, iri sayı altta
+function MpPill({ text }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: compact ? '8px' : '10px', padding: compact ? 0 : '0 6px' }}>
-      <span style={{ width: `${circle}px`, height: `${circle}px`, flexShrink: 0, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.1)' }}>
-        <Icon size={compact ? 14 : 16} color="#eed9ab" strokeWidth={2} />
+    <span className="inline-flex items-center justify-center rounded-full shrink-0" style={{ height: 16, padding: '0 6px', background: 'rgba(201,164,107,.18)', boxShadow: 'inset 0 0 0 1px rgba(201,164,107,.45)' }}>
+      <span className="cap-center font-extrabold" style={{ fontSize: 9, letterSpacing: '.06em', color: '#ecd29c', fontFamily: F }}>{text}</span>
+    </span>
+  );
+}
+
+function HeaderStat({ Icon, label, value, suffix, sm, accent }) {
+  const bg = accent ? 'linear-gradient(160deg, rgba(38,30,20,.97), rgba(22,19,15,.97))' : 'rgba(20,18,15,.94)';
+  // Mobil: 2×2 ızgarada ince, yatay satır → [ikon] sayı etiket (MP)
+  if (sm) {
+    return (
+      <div className="flex items-center min-w-0" style={{ height: 48, padding: '0 12px', gap: 9, background: bg }}>
+        <span className="flex items-center justify-center rounded-full shrink-0" style={{ width: 26, height: 26, background: 'rgba(201,164,107,.14)', boxShadow: 'inset 0 0 0 1px rgba(201,164,107,.28)' }}>
+          <Icon size={13} color="#e3c891" strokeWidth={2.2} />
+        </span>
+        <span className="font-black text-white leading-none shrink-0" style={{ fontSize: 17, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums', fontFamily: F }}>{fmtInt(value)}</span>
+        <span className="font-semibold whitespace-nowrap overflow-hidden text-ellipsis min-w-0" style={{ fontSize: 12, lineHeight: 1, color: 'rgba(255,255,255,.55)', fontFamily: F }}>{label}</span>
+        {suffix && <MpPill text={suffix} />}
+      </div>
+    );
+  }
+  return (
+    // Ortalı dikey kompozisyon (ikon → sayı → etiket): geniş/yüksek hücrede boşluk
+    // dengeli dağılır, sayı hücrenin görsel ağırlık merkezinde durur.
+    <div className="flex flex-col items-center justify-center text-center min-w-0" style={{ padding: '18px 12px', background: bg }}>
+      {!sm && (
+        <span className="flex items-center justify-center rounded-full" style={{ width: 32, height: 32, background: 'rgba(201,164,107,.14)', boxShadow: 'inset 0 0 0 1px rgba(201,164,107,.28)' }}>
+          <Icon size={15} color="#e3c891" strokeWidth={2.2} />
+        </span>
+      )}
+      {/* Sayı tek başına → hücrede tam ortada; birim (MP) etiket satırında yuvarlak rozet */}
+      <span className="font-black text-white leading-none" style={{ marginTop: sm ? 0 : 12, fontSize: sm ? 21 : 34, letterSpacing: '-.03em', fontVariantNumeric: 'tabular-nums', fontFamily: F }}>
+        {fmtInt(value)}
       </span>
-      <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1 }}>
-        <span style={{ fontSize: compact ? '16.5px' : '18px', fontWeight: 900, color: '#fff', fontVariantNumeric: 'tabular-nums', fontFamily: F }}>{value}</span>
-        <span style={{ fontSize: compact ? '10px' : '10px', fontWeight: 600, color: 'rgba(255,255,255,.5)', marginTop: compact ? '4px' : '4px', fontFamily: F, whiteSpace: 'nowrap' }}>{label}</span>
+      <span className="inline-flex items-center justify-center whitespace-nowrap" style={{ marginTop: sm ? 7 : 9, gap: 5, height: 16 }}>
+        <span className={`font-bold ${sm ? '' : 'uppercase tracking-[.1em]'}`} style={{ fontSize: sm ? 10.5 : 10.5, lineHeight: 1, color: 'rgba(255,255,255,.5)', fontFamily: F }}>{label}</span>
+        {suffix && <MpPill text={suffix} />}
       </span>
     </div>
   );
 }
 
 // "Profili Paylaş" — herkese açık profil linkini panoya kopyalar (username yoksa gizli)
-function ShareButton({ username }) {
+function ShareButton({ username, compact }) {
   const [copied, setCopied] = useState(false);
   const [h, setH] = useState(false);
   if (!username) return null;
@@ -201,17 +233,17 @@ function ShareButton({ username }) {
   const hot = h && !copied;
   return (
     <button type="button" onClick={share} onMouseEnter={() => setH(true)} onMouseLeave={() => setH(false)}
-      aria-label="Profili paylaş"
+      aria-label="Profili paylaş" title={compact ? (copied ? 'Bağlantı kopyalandı' : 'Profili paylaş') : undefined}
       style={{
-        display: 'inline-flex', alignItems: 'center', gap: '8px', height: '38px', padding: '0 18px', borderRadius: '99px', cursor: 'pointer',
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', height: compact ? '34px' : '38px', width: compact ? '34px' : undefined, padding: compact ? 0 : '0 18px', borderRadius: '99px', cursor: 'pointer',
         fontFamily: F, fontSize: '13px', fontWeight: 700, whiteSpace: 'nowrap', transition: 'all .2s ease',
         color: copied ? '#fff' : 'rgba(255,255,255,.92)',
         background: copied ? 'linear-gradient(135deg,#3bb56e,#0f7a3e)' : (hot ? '#161616' : '#000'),
         border: `1px solid ${copied ? 'transparent' : `rgba(255,255,255,${hot ? '.28' : '.18'})`}`,
         boxShadow: copied ? '0 8px 20px rgba(15,122,62,.3)' : 'none',
       }}>
-      {copied ? <Check size={16} strokeWidth={2.4} /> : <Share size={16} strokeWidth={2.2} />}
-      {copied ? 'Kopyalandı' : 'Profili Paylaş'}
+      {copied ? <Check size={16} strokeWidth={2.4} /> : <Share size={compact ? 15 : 16} strokeWidth={2.2} />}
+      {!compact && (copied ? 'Kopyalandı' : 'Profili Paylaş')}
     </button>
   );
 }
@@ -840,164 +872,160 @@ export function ProfilePage({ queryParams }) {
       </Modal>
 
       {/* Profile header */}
-      <div style={{
-        position: 'relative',
-        background: `radial-gradient(120% 150% at 12% -30%, rgba(201,164,107,.16), transparent 46%), linear-gradient(135deg,${C.navy},${C.navyLight})`,
-        padding: sm ? '28px 16px' : '40px 32px',
-        borderBottom: '1px solid rgba(255,255,255,.06)',
-      }}>
-        {/* Mobilde Profili Paylaş — sağ üst köşe */}
-        {sm && (
-          <div style={{ position: 'absolute', top: '14px', right: '14px', zIndex: 3, transform: 'scale(.75)', transformOrigin: 'top right' }}>
-            <ShareButton username={user.username} />
-          </div>
-        )}
-        <div style={{ maxWidth: '960px', margin: '0 auto' }}>
-         <div style={{ display: 'flex', flexDirection: sm ? 'column' : 'row', gap: sm ? '14px' : '22px', alignItems: 'center', textAlign: sm ? 'center' : 'left', flexWrap: sm ? 'nowrap' : 'wrap' }}>
-          {/* Avatar */}
-          <div className="relative shrink-0" ref={photoMenuRef}
-            onMouseEnter={() => setAvatarHover(true)}
-            onMouseLeave={() => setAvatarHover(false)}
-          >
-            {/* Seviye ilerleme halkası — XP'nin bir sonraki seviyeye oranı */}
-            <svg width={sm ? 104 : 130} height={sm ? 104 : 130} viewBox="0 0 100 100" aria-hidden="true"
-              style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%,-50%)', zIndex: 0, pointerEvents: 'none' }}>
-              <defs>
-                <linearGradient id="avatarLevelRing" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0" stopColor={C.gold} /><stop offset="1" stopColor={C.goldLight} />
-                </linearGradient>
-              </defs>
-              <circle cx="50" cy="50" r="47" fill="none" stroke="rgba(255,255,255,.13)" strokeWidth="5" />
-              <circle cx="50" cy="50" r="47" fill="none" stroke="url(#avatarLevelRing)" strokeWidth="5" strokeLinecap="round"
-                strokeDasharray={2 * Math.PI * 47} strokeDashoffset={(1 - lvl.progress) * 2 * Math.PI * 47}
-                transform="rotate(-90 50 50)" style={{ transition: 'stroke-dashoffset .6s cubic-bezier(.2,.8,.2,1)' }} />
-            </svg>
-            <div
-              onClick={() => { if (photoLoading) return; if (user.photoURL) setPhotoMenu(v => !v); else fileInputRef.current?.click(); }}
-              style={{ width: sm ? '88px' : '112px', height: sm ? '88px' : '112px', borderRadius: '50%', background: `linear-gradient(135deg,${C.gold},${C.goldLight})`, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', overflow: 'hidden', position: 'relative', zIndex: 1, border: '2px solid rgba(255,255,255,.22)' }}
-            >
-              {user.photoURL
-                ? <img src={user.photoURL} alt={user.name} className="w-full h-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
-                : <svg width={sm ? 22 : 28} height={sm ? 22 : 28} viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.85)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-              }
-              {(avatarHover || photoLoading) && (
-                <div className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center gap-[3px]">
+      {/* overflow-hidden yalnızca dekor katmanında: menüler (⋮, fotoğraf) başlık dışına taşabilsin */}
+      <header className="relative z-[5]" style={{ background: `linear-gradient(135deg,${C.navy} 0%,#17130f 55%,#241c13 100%)` }}>
+        <div aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none">
+          {/* Dekor: altın ışık hüzmeleri + ince nokta dokusu + alt kenarda altın çizgi */}
+          <div className="absolute inset-0" style={{ background: 'radial-gradient(560px 280px at 92% 0%, rgba(201,164,107,.22), transparent 70%), radial-gradient(420px 260px at 0% 100%, rgba(201,164,107,.10), transparent 70%)' }} />
+          <div className="absolute inset-0" style={{ opacity: 0.06, backgroundImage: 'radial-gradient(rgba(255,255,255,.9) 1px, transparent 1px)', backgroundSize: '22px 22px' }} />
+          <div className="absolute left-0 right-0 bottom-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, rgba(201,164,107,.45), transparent)' }} />
+        </div>
+
+        <div className="relative" style={{ maxWidth: '1200px', margin: '0 auto', padding: sm ? '18px 16px 16px' : `40px ${px} 32px` }}>
+          {/* Mobil: Paylaş + menü sağ üstte ikon olarak (dikey yer kazanmak için) */}
+          {sm && (
+            <div className="absolute flex items-center gap-2" style={{ top: 14, right: 16, zIndex: 6 }}>
+              <ShareButton username={user.username} compact />
+              <MoreMenu onLogout={() => { logout(); navigate('/'); }} compact />
+            </div>
+          )}
+          {/* ── Kimlik ── (mobilde avatar solda, bilgiler sağda — yatay ve kompakt) */}
+          <div className="flex items-center" style={{ gap: sm ? 14 : 28 }}>
+            {/* Avatar: dış halka = seviye ilerlemesi; köşede seviye rozeti */}
+            <div className="relative shrink-0" ref={photoMenuRef}
+              onMouseEnter={() => setAvatarHover(true)}
+              onMouseLeave={() => setAvatarHover(false)}
+              style={{ width: sm ? 84 : 136, height: sm ? 84 : 136 }}>
+              <svg width="100%" height="100%" viewBox="0 0 100 100" aria-hidden="true" className="absolute inset-0 pointer-events-none">
+                <defs>
+                  <linearGradient id="avatarLevelRing" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" stopColor={C.gold} /><stop offset="1" stopColor={C.goldLight} />
+                  </linearGradient>
+                </defs>
+                <circle cx="50" cy="50" r="47.5" fill="none" stroke="rgba(255,255,255,.1)" strokeWidth="4" />
+                <circle cx="50" cy="50" r="47.5" fill="none" stroke="url(#avatarLevelRing)" strokeWidth="4" strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 47.5} strokeDashoffset={(1 - lvl.progress) * 2 * Math.PI * 47.5}
+                  transform="rotate(-90 50 50)" style={{ transition: 'stroke-dashoffset .6s cubic-bezier(.2,.8,.2,1)' }} />
+              </svg>
+              <div
+                onClick={() => { if (photoLoading) return; if (user.photoURL) setPhotoMenu(v => !v); else fileInputRef.current?.click(); }}
+                className="absolute rounded-full overflow-hidden flex items-center justify-center cursor-pointer"
+                style={{ inset: sm ? 7 : 11, background: `linear-gradient(135deg,${C.gold},${C.goldLight})`, boxShadow: '0 10px 30px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.18)' }}
+              >
+                {user.photoURL
+                  ? <img src={user.photoURL} alt={user.name} className="w-full h-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                  : <span className="font-black text-white select-none" style={{ fontSize: sm ? 28 : 44, letterSpacing: '-.02em' }}>{user.name?.[0]?.toLocaleUpperCase('tr-TR')}</span>}
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-[4px] transition-opacity duration-200"
+                  style={{ background: 'rgba(0,0,0,.5)', opacity: avatarHover || photoLoading ? 1 : 0 }}>
                   {photoLoading
                     ? <div className="w-[18px] h-[18px] rounded-full border-2 border-white/40 border-t-white animate-spin" />
                     : <>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                        {!sm && <span className="text-[9px] text-white/90 font-bold tracking-[.02em]">{user.photoURL ? 'Değiştir' : 'Ekle'}</span>}
-                      </>
-                  }
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                        <span className="text-[10px] text-white font-bold tracking-[.04em]">{user.photoURL ? 'Değiştir' : 'Fotoğraf ekle'}</span>
+                      </>}
+                </div>
+              </div>
+              {/* Seviye rozeti */}
+              <span className="absolute" title={`Seviye ${lvl.lvl} · ${lvl.title}`} style={{ right: sm ? -2 : 4, bottom: sm ? -2 : 4 }}>
+                <LevelDot value={lvl.lvl} size={sm ? 28 : 36} />
+              </span>
+              {photoMenu && user.photoURL && (
+                <div className="absolute left-1/2 -translate-x-1/2 top-[calc(100%+8px)] z-50 bg-white rounded-[12px] shadow-[0_16px_36px_rgba(0,0,0,.28)] border border-(--color-border) overflow-hidden min-w-[180px] p-[6px]">
+                  {[['Profil resmini gör', () => setViewPhotoModal(true)], ['Profil resmini değiştir', () => fileInputRef.current?.click()]].map(([t, fn]) => (
+                    <button key={t} onClick={() => { setPhotoMenu(false); fn(); }}
+                      className="w-full text-left px-3 py-[9px] rounded-[8px] text-[13px] text-(--color-navy) font-semibold border-0 bg-white cursor-pointer hover:bg-[#f4f1ec]" style={{ fontFamily: F }}>{t}</button>
+                  ))}
                 </div>
               )}
+              {user.photoURL && !photoLoading && (
+                <button
+                  onClick={(e) => { e.stopPropagation(); handleDeletePhoto(); }}
+                  aria-label="Profil fotoğrafını sil" title="Fotoğrafı sil"
+                  className="absolute flex items-center justify-center cursor-pointer p-0 transition-opacity duration-200"
+                  style={{ top: sm ? 0 : 6, right: sm ? 0 : 6, width: sm ? 22 : 26, height: sm ? 22 : 26, borderRadius: '50%', background: 'linear-gradient(135deg,#f2616a,#cf2f39)', border: `2px solid ${C.navy}`, color: '#fff', boxShadow: '0 2px 7px rgba(0,0,0,.45)', zIndex: 5, opacity: avatarHover ? 1 : 0.85 }}
+                >
+                  <X size={12} strokeWidth={2.8} />
+                </button>
+              )}
+              <input ref={fileInputRef} type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" className="hidden" onChange={handlePhotoChange} />
             </div>
-            {photoMenu && user.photoURL && (
-              <div className="absolute left-0 top-[calc(100%+8px)] z-50 bg-white rounded-[10px] shadow-lg border border-(--color-border) overflow-hidden min-w-[170px]">
-                <button
-                  onClick={() => { setPhotoMenu(false); setViewPhotoModal(true); }}
-                  className="w-full text-left px-4 py-[10px] text-[13px] text-(--color-navy) font-semibold"
-                  style={{ background: 'white', cursor: 'pointer' }}
-                  onMouseEnter={e => { e.currentTarget.style.backgroundColor = '#f0f0f0'; }}
-                  onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'white'; }}
-                >Profil resmini gör</button>
-                <button
-                  onClick={() => { setPhotoMenu(false); fileInputRef.current?.click(); }}
-                  className="w-full text-left px-4 py-[10px] text-[13px] text-(--color-navy) font-semibold border-t border-(--color-border)"
-                  style={{ background: 'white', cursor: 'pointer' }}
-                  onMouseEnter={e => { e.currentTarget.style.backgroundColor = '#f0f0f0'; }}
-                  onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'white'; }}
-                >Profil resmini değiştir</button>
+
+            {/* Profil resmini görüntüleme modalı */}
+            {viewPhotoModal && user.photoURL && (
+              <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center" onClick={() => setViewPhotoModal(false)}>
+                <img src={user.photoURL} alt={user.name} className="max-w-[90vw] max-h-[90vh] rounded-[12px] object-contain" onClick={(e) => e.stopPropagation()} />
+                <button onClick={() => setViewPhotoModal(false)}
+                  className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white text-[20px] leading-none">×</button>
               </div>
             )}
-            {user.photoURL && !photoLoading && (
-              <button
-                onClick={(e) => { e.stopPropagation(); handleDeletePhoto(); }}
-                aria-label="Profil fotoğrafını sil" title="Fotoğrafı sil"
-                className="absolute flex items-center justify-center cursor-pointer p-0"
-                style={{ top: '3px', right: '3px', width: '24px', height: '24px', borderRadius: '50%', background: 'linear-gradient(135deg,#f2616a,#cf2f39)', border: `2px solid ${C.navy}`, color: '#fff', boxShadow: '0 2px 7px rgba(0,0,0,.45)', zIndex: 5 }}
-              >
-                <X size={12} strokeWidth={2.8} />
-              </button>
-            )}
-            <input ref={fileInputRef} type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" className="hidden" onChange={handlePhotoChange} />
-          </div>
 
-          {/* Profil resmini görüntüleme modalı */}
-          {viewPhotoModal && user.photoURL && (
-            <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center" onClick={() => setViewPhotoModal(false)}>
-              <img
-                src={user.photoURL}
-                alt={user.name}
-                className="max-w-[90vw] max-h-[90vh] rounded-[12px] object-contain"
-                onClick={(e) => e.stopPropagation()}
-              />
-              <button
-                onClick={() => setViewPhotoModal(false)}
-                className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white text-[20px] leading-none"
-              >×</button>
+            <div className="flex-1 min-w-0" style={{ paddingRight: sm ? 84 : 0 }}>
+              <div className="flex items-center flex-wrap" style={{ gap: sm ? 8 : 12 }}>
+                <h1 className="m-0 font-black text-white overflow-hidden text-ellipsis whitespace-nowrap" style={{ fontSize: sm ? 21 : 34, letterSpacing: '-.025em', lineHeight: 1.1, fontFamily: F, maxWidth: '100%' }}>{user.name}</h1>
+                <RolePill role={user.role} />
+              </div>
+              <div className={`flex items-center flex-wrap ${sm ? 'mt-[6px] text-[12px]' : 'mt-[8px] text-[13px]'}`} style={{ columnGap: sm ? 8 : 10, rowGap: 3 }}>
+                {user.username && <span className="font-semibold" style={{ color: '#e9cf98' }}>@{user.username}</span>}
+                {user.username && <span aria-hidden style={{ width: 3, height: 3, borderRadius: 9, background: 'rgba(255,255,255,.3)' }} />}
+                {/* E-posta mobilde gizli (Bilgilerim kartında zaten var) */}
+                {!sm && <span className="overflow-hidden text-ellipsis whitespace-nowrap" style={{ color: 'rgba(255,255,255,.55)', maxWidth: 320 }}>{user.email}</span>}
+                {joinedLabel && !sm && <span aria-hidden style={{ width: 3, height: 3, borderRadius: 9, background: 'rgba(255,255,255,.3)' }} />}
+                {joinedLabel && (
+                  <span className="inline-flex items-center gap-[6px]" style={{ color: 'rgba(255,255,255,.55)' }}>
+                    <Calendar size={sm ? 12 : 13} strokeWidth={2} />{sm ? joinedLabel : `Üyelik: ${joinedLabel}`}
+                  </span>
+                )}
+              </div>
+              {user.bio && !sm && (
+                <p className="m-0 mt-[12px] text-[14px] leading-[1.6]" style={{ color: 'rgba(255,255,255,.78)', maxWidth: '60ch' }}>{user.bio}</p>
+              )}
             </div>
-          )}
-          {/* Mobilde rol rozeti — avatarın hemen altında, %50 küçültülmüş */}
-          {sm && (
-            <div style={{ transform: 'scale(.75)', transformOrigin: 'center', margin: '-4px 0' }}>
-              <RolePill role={user.role} />
-            </div>
-          )}
-          <div className="flex-1 min-w-0">
-            <div className={`flex items-center gap-3 flex-wrap mb-1 ${sm ? 'justify-center' : ''}`}>
-              <span className="font-black text-white overflow-hidden text-ellipsis whitespace-nowrap" style={{ fontSize: sm ? '22px' : '28px', letterSpacing: '-.02em' }}>{user.name}</span>
-              {!sm && <RolePill role={user.role} />}
-            </div>
-            <div className={`flex items-center gap-2 flex-wrap mb-2 ${sm ? 'justify-center' : ''}`}>
-              {user.username && <span className="text-[13px] font-semibold" style={{ color: '#eed9ab' }}>@{user.username}</span>}
-              {user.username && <span className="text-white/25">·</span>}
-              <span className="text-white/55 text-[13px] overflow-hidden text-ellipsis whitespace-nowrap">{user.email}</span>
-            </div>
-            {user.bio && <div className={`text-white/70 text-[13px] leading-[1.5] mb-2 ${sm ? 'mx-auto' : ''}`} style={{ maxWidth: '58ch' }}>{user.bio}</div>}
-            {joinedLabel && (
-              <div className={`flex items-center gap-[6px] text-white/45 text-[12px] ${sm ? 'justify-center' : ''}`}>
-                <Calendar size={13} strokeWidth={2} />
-                <span>{joinedLabel} tarihinde aramıza katıldın.</span>
+
+            {!sm && (
+              <div className="flex items-center gap-2 shrink-0 self-start">
+                <ShareButton username={user.username} />
+                <MoreMenu onLogout={() => { logout(); navigate('/'); }} />
               </div>
             )}
           </div>
-          {!sm && (
-            <div className="flex items-center gap-2 shrink-0" style={{ alignSelf: 'center' }}>
-              <ShareButton username={user.username} />
-              <MoreMenu onLogout={() => { logout(); navigate('/'); }} />
-            </div>
+          {user.bio && sm && (
+            <p className="m-0 mt-[12px] text-[13px] leading-[1.5]" style={{ color: 'rgba(255,255,255,.75)', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{user.bio}</p>
           )}
-         </div>
 
-         {/* Floating stats bar — Puan / Yorum / Favori / Liste + Seviye / XP */}
-         <div style={{ marginTop: sm ? '16px' : '22px', display: 'flex', flexDirection: sm ? 'column' : 'row', gap: sm ? '14px' : '26px', alignItems: sm ? 'stretch' : 'center', flexWrap: 'wrap', background: 'rgba(255,255,255,.05)', border: '1px solid rgba(255,255,255,.1)', borderRadius: '16px', padding: sm ? '14px' : '14px 22px' }}>
-           <div style={{ display: 'flex', flexWrap: sm ? 'nowrap' : 'wrap', alignItems: 'center', justifyContent: sm ? 'space-between' : 'flex-start', gap: sm ? '6px' : '8px', width: sm ? '100%' : 'auto' }}>
-             <StatItem Icon={Star} value={user.mp || 0} label="Puan" compact={sm} />
-             {!sm && <span style={{ width: '1px', height: '28px', background: 'rgba(255,255,255,.12)' }} />}
-             <StatItem Icon={MessageSquare} value={myComments.length} label="Yorum" compact={sm} />
-             {!sm && <span style={{ width: '1px', height: '28px', background: 'rgba(255,255,255,.12)' }} />}
-             <StatItem Icon={Heart} value={favTotal} label="Favori" compact={sm} />
-             {!sm && <span style={{ width: '1px', height: '28px', background: 'rgba(255,255,255,.12)' }} />}
-             <StatItem Icon={ListChecks} value={lists.length} label="Liste" compact={sm} />
-           </div>
-           {sm && <div style={{ height: '1px', background: 'rgba(255,255,255,.1)' }} />}
-           <div style={{ flex: 1, minWidth: sm ? 'auto' : '240px', width: sm ? '100%' : undefined, marginLeft: sm ? 0 : 'auto' }}>
-             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '7px' }}>
-               <span style={{ fontSize: '13px', fontWeight: 800, color: '#fff', fontFamily: F }}>
-                 Seviye {lvl.lvl} <span style={{ color: 'rgba(255,255,255,.35)', fontWeight: 600 }}>·</span> <span style={{ color: '#eed9ab' }}>{lvl.title}</span>
-               </span>
-               <span style={{ display: 'inline-flex', alignItems: 'center', padding: '3px 10px', borderRadius: '99px', background: C.goldBg, border: 'none', color: C.goldDeep, fontSize: '11px', fontWeight: 700, fontVariantNumeric: 'tabular-nums', fontFamily: F }}>
-                 {lvl.next ? `${user.xpTotal || 0} / ${lvl.next.min} XP` : `${user.xpTotal || 0} XP`}
-               </span>
-             </div>
-             <div style={{ height: '8px', borderRadius: '99px', background: 'rgba(255,255,255,.1)', overflow: 'hidden' }}>
-               <div style={{ width: `${Math.round(lvl.progress * 100)}%`, height: '100%', background: `linear-gradient(90deg,${C.gold},${C.goldLight})`, borderRadius: '99px', transition: 'width .6s cubic-bezier(.2,.8,.2,1)' }} />
-             </div>
-           </div>
-         </div>
+          {/* ── İstatistikler + seviye ── */}
+          <div className="grid" style={{ marginTop: sm ? 16 : 28, gridTemplateColumns: sm || w < 900 ? 'minmax(0,1fr)' : 'minmax(0,1.45fr) minmax(0,1fr)', gap: sm ? 10 : 16 }}>
+            {/* Metrikler: 1px boşluklu ızgara → hücreler arası ince çizgiler */}
+            <div className="grid overflow-hidden" style={{ borderRadius: sm ? 14 : 18, gridTemplateColumns: sm ? 'repeat(2,minmax(0,1fr))' : 'repeat(4,minmax(0,1fr))', gap: 1, background: 'rgba(255,255,255,.09)', border: '1px solid rgba(255,255,255,.09)' }}>
+              <HeaderStat Icon={Gem} label="Puan" value={user.mp || 0} suffix="MP" sm={sm} accent />
+              <HeaderStat Icon={MessageSquare} label="Değerlendirme" value={myComments.length} sm={sm} />
+              <HeaderStat Icon={Heart} label="Favori" value={favTotal} sm={sm} />
+              <HeaderStat Icon={ListChecks} label="Liste" value={lists.length} sm={sm} />
+            </div>
+
+            {/* Seviye kartı */}
+            <div className="flex flex-col justify-center" style={{ borderRadius: sm ? 14 : 18, padding: sm ? '12px 14px' : '18px 22px', background: 'linear-gradient(135deg, rgba(201,164,107,.18), rgba(201,164,107,.05))', border: '1px solid rgba(201,164,107,.3)' }}>
+              <div className="flex items-center" style={{ gap: sm ? 10 : 12 }}>
+                <LevelDot value={lvl.lvl} size={sm ? 30 : 40} ring="rgba(255,255,255,.14)" ringWidth={2} />
+                <div className="flex-1 min-w-0">
+                  <div className="font-bold uppercase tracking-[.1em]" style={{ fontSize: sm ? 9.5 : 10.5, color: '#d9bd85' }}>Seviye {lvl.lvl}</div>
+                  <div className="font-extrabold text-white leading-tight mt-[2px]" style={{ fontSize: sm ? 15 : 17 }}>{lvl.title}</div>
+                </div>
+                <span className="rounded-full px-[10px] py-[4px] font-bold whitespace-nowrap" style={{ fontSize: sm ? 10.5 : 11.5, background: 'rgba(255,255,255,.08)', color: 'rgba(255,255,255,.8)', fontVariantNumeric: 'tabular-nums' }}>
+                  {lvl.next ? `${fmtInt(user.xpTotal || 0)} / ${fmtInt(lvl.next.min)} XP` : `${fmtInt(user.xpTotal || 0)} XP`}
+                </span>
+              </div>
+              <div className="rounded-full overflow-hidden" style={{ marginTop: sm ? 10 : 14, height: sm ? 6 : 8, background: 'rgba(255,255,255,.09)' }}>
+                <div className="h-full rounded-full" style={{ width: `${Math.round(lvl.progress * 100)}%`, background: `linear-gradient(90deg,${C.gold},${C.goldLight})`, boxShadow: '0 0 12px rgba(201,164,107,.55)', transition: 'width .6s cubic-bezier(.2,.8,.2,1)' }} />
+              </div>
+              <div style={{ marginTop: sm ? 8 : 10, fontSize: sm ? 11.5 : 12.5, color: 'rgba(255,255,255,.62)' }}>
+                {lvl.next
+                  ? <><b className="text-white">{lvl.next.title}</b> olmaya <b style={{ color: '#e9cf98' }}>{fmtInt(lvl.next.min - (user.xpTotal || 0))} XP</b> kaldı</>
+                  : <b style={{ color: '#e9cf98' }}>En üst seviyedesin</b>}
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      </header>
 
       <div style={{ maxWidth: '1200px', margin: '0 auto', padding: sm ? '20px 16px' : `28px ${px}` }}>
         {photoErr && (

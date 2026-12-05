@@ -25,13 +25,12 @@ const TESTIMONIALS = [
   },
 ];
 
-function Stars({ rating, light }) {
+function Stars({ rating }) {
   return (
-    <div className="flex gap-1">
+    <div className="flex items-center gap-[3px]" aria-label={`${rating} üzerinden 5 yıldız`}>
       {[1, 2, 3, 4, 5].map(i => (
-        <svg key={i} width="11" height="11" viewBox="0 0 24 24"
-          fill={i <= rating ? C.gold : light ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.15)'}
-          xmlns="http://www.w3.org/2000/svg">
+        <svg key={i} width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"
+          fill={i <= rating ? C.goldLight : 'rgba(255,255,255,.15)'} xmlns="http://www.w3.org/2000/svg">
           <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
         </svg>
       ))}
@@ -39,118 +38,78 @@ function Stars({ rating, light }) {
   );
 }
 
-function TestimonialCard({ t, i }) {
-  const [hovered, setHovered] = useState(false);
-  const cardRef = useRef(null);
-  const { xs } = useW();
-
+// Altın tırnak ikonu (yazı tipi tırnağı yerine çizim → her ekranda aynı ağırlık)
+function QuoteMark() {
   return (
-    <div
-      ref={cardRef}
-      className={`sr sr-d${i + 1} relative rounded-[20px] flex flex-col overflow-hidden transition-[background,border-color] duration-[400ms] cursor-default`}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        background: hovered ? 'rgba(184,147,90,.06)' : 'rgba(255,255,255,.03)',
-        border: `1px solid ${hovered ? 'rgba(184,147,90,.35)' : 'rgba(255,255,255,.08)'}`,
-        padding: xs ? '24px 20px 20px' : '48px 40px 40px',
-        gap: '0',
-      }}
-    >
-      {/* Large index number — shrinks on hover */}
-      <div
-        className="absolute top-[-12px] right-6 font-extralight leading-none select-none tracking-[-0.04em] text-[100px] pointer-events-none transition-[transform,color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
+    <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true">
+      <path fill="currentColor" d="M0 14V8.4C0 3.9 2.3 1.1 6.8 0l.9 1.7C5.3 2.5 4 4.1 3.9 6.3H7.4V14H0Zm10.6 0V8.4c0-4.5 2.3-7.3 6.8-8.4l.6 1.7c-2.4.8-3.7 2.4-3.8 4.6H18V14h-7.4Z" />
+    </svg>
+  );
+}
+
+// Kart: cam efektli koyu yüzey + altın kenar ışıltısı. Alıntı serif ve okunaklı (yüksek
+// kontrast); hover'da kart hafifçe yükselir, kenar ve köşe ışığı belirginleşir.
+function TestimonialCard({ t, i, compact }) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <div className={`sr sr-d${i + 1}`} style={{ height: '100%' }}>
+      <figure
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        className="relative m-0 h-full flex flex-col overflow-hidden"
         style={{
-          fontFamily: FH,
-          color: hovered ? 'rgba(184,147,90,.2)' : 'rgba(255,255,255,.06)',
-          transform: hovered ? 'scale(0.56)' : 'scale(1)',
-          transformOrigin: 'top right',
+          borderRadius: 24,
+          padding: compact ? '26px 22px 22px' : '34px 32px 28px',
+          background: 'linear-gradient(160deg, rgba(255,255,255,.075) 0%, rgba(255,255,255,.025) 45%, rgba(255,255,255,.015) 100%)',
+          border: `1px solid ${hovered ? 'rgba(201,164,107,.45)' : 'rgba(255,255,255,.09)'}`,
+          boxShadow: hovered
+            ? '0 30px 60px -20px rgba(0,0,0,.7), 0 0 0 1px rgba(201,164,107,.08), inset 0 1px 0 rgba(255,255,255,.08)'
+            : '0 20px 40px -24px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.06)',
+          backdropFilter: 'blur(10px)',
+          WebkitBackdropFilter: 'blur(10px)',
+          transform: hovered ? 'translateY(-6px)' : 'translateY(0)',
+          transition: 'transform .5s cubic-bezier(.16,1,.3,1), border-color .4s ease, box-shadow .5s ease',
         }}
       >
-        {t.index}
-      </div>
+        {/* Üst kenar ışıltısı */}
+        <div aria-hidden className="absolute left-8 right-8 top-0 h-px pointer-events-none"
+          style={{ background: 'linear-gradient(90deg, transparent, rgba(201,164,107,.55), transparent)', opacity: hovered ? 1 : 0.55, transition: 'opacity .4s ease' }} />
+        {/* Köşe ışığı */}
+        <div aria-hidden className="absolute pointer-events-none"
+          style={{ top: -80, right: -80, width: 220, height: 220, borderRadius: '50%', background: 'radial-gradient(circle, rgba(201,164,107,.16), transparent 65%)', opacity: hovered ? 1 : 0.5, transition: 'opacity .5s ease' }} />
 
-      {/* Stars */}
-      <div style={{ marginBottom: xs ? '12px' : '28px' }}>
-        <Stars rating={t.rating} />
-      </div>
-
-      {/* Decorative quote — large on idle, smaller on hover */}
-      {!xs && (
-        <div
-          className="leading-[0.7] select-none transition-[transform,color] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] mb-5 text-[80px]"
-          style={{
-            fontFamily: FH,
-            color: hovered ? C.gold : 'rgba(255,255,255,.08)',
-            transform: hovered ? 'scale(0.6)' : 'scale(1)',
-            transformOrigin: 'left center',
-          }}
-        >
-          "
-        </div>
-      )}
-
-      {/* Text */}
-      <p
-        className="leading-[1.7] font-light italic grow transition-colors duration-[400ms]"
-        style={{
-          fontSize: xs ? '13px' : '14px',
-          color: hovered ? 'rgba(255,255,255,.85)' : 'rgba(255,255,255,.45)',
-          fontFamily: F,
-          marginBottom: xs ? '16px' : '32px',
-        }}
-      >
-        {t.text}
-      </p>
-
-      {/* Bottom line — animates on hover */}
-      <div
-        className="h-px transition-[background] duration-500"
-        style={{
-          background: hovered ? `linear-gradient(to right, ${C.gold}, transparent)` : 'rgba(255,255,255,.08)',
-          marginBottom: xs ? '12px' : '24px',
-        }}
-      />
-
-      {/* Author */}
-      <div className="flex items-center gap-[14px]">
-        <div
-          className="w-[38px] h-[38px] rounded-full flex items-center justify-center text-[14px] font-semibold shrink-0 transition-[background,color,border-color] duration-[400ms]"
-          style={{
-            background: hovered ? C.gold : 'rgba(255,255,255,.1)',
-            border: `1px solid ${hovered ? C.gold : 'rgba(255,255,255,.15)'}`,
-            color: hovered ? '#fff' : 'rgba(255,255,255,.6)',
-            fontFamily: FH,
-          }}
-        >
-          {/* Harf doğrudan flex div'de olursa text-box-trim çalışmaz; span ile sar */}
-          <span className="cap-center">{t.av}</span>
-        </div>
-        <div>
-          <div
-            className="font-medium text-[14px] transition-colors duration-300"
-            style={{ color: hovered ? '#fff' : 'rgba(255,255,255,.7)', fontFamily: F }}
-          >
-            {t.name}
-          </div>
-          <div
-            className="text-[11px] tracking-[.04em] mt-[2px] transition-colors duration-300"
-            style={{ color: hovered ? C.gold : 'rgba(255,255,255,.3)', fontFamily: F }}
-          >
-            {t.role}
+        {/* Üst satır: tırnak rozeti + yıldızlar */}
+        <div className="relative flex items-center justify-between">
+          <span className="flex items-center justify-center rounded-full"
+            style={{ width: 42, height: 42, color: C.goldLight, background: 'linear-gradient(135deg, rgba(201,164,107,.22), rgba(201,164,107,.06))', boxShadow: 'inset 0 0 0 1px rgba(201,164,107,.35)' }}>
+            <QuoteMark />
+          </span>
+          <div className="flex items-center gap-2">
+            <Stars rating={t.rating} />
+            <span className="text-[12px] font-bold" style={{ color: 'rgba(255,255,255,.75)', fontFamily: F, fontVariantNumeric: 'tabular-nums' }}>{t.rating.toFixed(1)}</span>
           </div>
         </div>
-      </div>
 
-      {/* Hover glow corner */}
-      <div
-        className="absolute bottom-0 right-0 rounded-[0_0_20px_0] pointer-events-none transition-[width,height] duration-[600ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
-        style={{
-          width: hovered ? '140px' : '0px',
-          height: hovered ? '140px' : '0px',
-          background: 'radial-gradient(circle at bottom right, rgba(184,147,90,.15) 0%, transparent 70%)',
-        }}
-      />
+        {/* Alıntı */}
+        <blockquote className="relative m-0 grow" style={{ marginTop: compact ? 20 : 26 }}>
+          <p className="m-0" style={{ fontFamily: FH, fontWeight: 500, fontSize: compact ? 19 : 21, lineHeight: 1.5, letterSpacing: '.003em', color: 'rgba(255,255,255,.9)' }}>
+            {t.text}
+          </p>
+        </blockquote>
+
+        {/* Yazar */}
+        <figcaption className="relative flex items-center gap-[14px]" style={{ marginTop: compact ? 22 : 30, paddingTop: compact ? 18 : 22, borderTop: '1px solid rgba(255,255,255,.08)' }}>
+          <span className="flex items-center justify-center rounded-full shrink-0"
+            style={{ width: 44, height: 44, background: `linear-gradient(135deg, ${C.gold}, ${C.goldLight})`, boxShadow: '0 0 0 3px rgba(201,164,107,.18)', color: '#1a140c' }}>
+            <span className="cap-center font-bold" style={{ fontFamily: FH, fontSize: 20 }}>{t.av}</span>
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-[15px] font-semibold text-white" style={{ fontFamily: F }}>{t.name}</span>
+            <span className="block text-[12px] mt-[3px]" style={{ color: C.goldLight, fontFamily: F, letterSpacing: '.02em' }}>{t.role}</span>
+          </span>
+          <span className="text-[12px] font-bold tracking-[.14em]" style={{ color: 'rgba(255,255,255,.28)', fontFamily: F }}>{t.index}</span>
+        </figcaption>
+      </figure>
     </div>
   );
 }
@@ -274,7 +233,7 @@ export function TestimonialsSection() {
           </div>
         )}
 
-        <div style={{ padding: xs || sm ? '64px 20px' : '88px 64px' }}>
+        <div style={{ padding: xs || sm ? '64px 20px' : '88px 64px', minWidth: 0 }}>
 
           {/* Header */}
           <div className="sr mb-[72px]">
@@ -304,17 +263,24 @@ export function TestimonialsSection() {
             </h2>
           </div>
 
-          {/* Cards grid */}
-          <div
-            className="grid gap-4"
-            style={{
-              gridTemplateColumns: xs ? '1fr' : sm ? '1fr 1fr' : 'repeat(3, 1fr)',
-            }}
-          >
-            {TESTIMONIALS.map((t, i) => (
-              <TestimonialCard key={t.name} t={t} i={i} />
-            ))}
-          </div>
+          {/* Kartlar: masaüstünde kademeli (ortadaki aşağıda), mobilde yatay kaydırmalı karusel */}
+          {xs ? (
+            <div className="flex overflow-x-auto snap-x snap-mandatory -mx-5 px-5 pb-2" style={{ gap: 12, scrollbarWidth: 'none' }}>
+              {TESTIMONIALS.map((t, i) => (
+                <div key={t.name} className="snap-center shrink-0" style={{ width: '86%' }}>
+                  <TestimonialCard t={t} i={i} compact />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid" style={{ gap: sm ? 16 : 22, gridTemplateColumns: sm ? '1fr 1fr' : 'repeat(3, 1fr)', paddingBottom: sm ? 0 : 48 }}>
+              {TESTIMONIALS.map((t, i) => (
+                <div key={t.name} style={{ height: '100%', transform: !sm && i === 1 ? 'translateY(48px)' : undefined }}>
+                  <TestimonialCard t={t} i={i} compact={sm} />
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Bottom decorative line */}
           <div className="sr mt-16 flex items-center gap-6">

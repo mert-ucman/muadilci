@@ -1,4 +1,4 @@
-import { useState, useEffect, useId } from 'react';
+import { useState, useEffect } from 'react';
 import { doc, getDoc, collection, getDocs, query, orderBy } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useRouter } from '@/contexts/RouterContext';
@@ -10,6 +10,7 @@ import { C, F } from '@/constants/theme';
 import { useSeo } from '@/lib/seo';
 import { levelFor, BADGES, BADGE_ORDER, BADGE_GROUPS } from '@/lib/gamification';
 import { BadgeMedal, BadgeGroupHeader } from '@/components/shared/Badges';
+import { LevelDot } from '@/components/shared/LevelDot';
 import { privacyOf } from '@/lib/publicProfile';
 import {
   LayoutGrid, Trophy, ListChecks, MessageSquare, Calendar, Share2, Check, Lock, ChevronDown,
@@ -138,48 +139,6 @@ function ShareProfile({ username, sm }) {
       {done ? <Check size={15} strokeWidth={2.6} /> : <Share2 size={15} strokeWidth={2.2} />}
       {done ? 'Bağlantı kopyalandı' : 'Profili Paylaş'}
     </button>
-  );
-}
-
-// Seviye rozeti (avatar köşesi). Rakamın yeri, yazı tipinin iç boşluklarına değil
-// rakamın GERÇEK mürekkep sınırlarına göre hesaplanır (canvas measureText) ve SVG ile
-// alt-piksel hassasiyetinde çizilir → her ekran ölçeğinde tam ortada.
-const DOT_WEIGHT = 900;
-function inkCenter(text) {
-  try {
-    const ctx = document.createElement('canvas').getContext('2d');
-    ctx.font = `${DOT_WEIGHT} 100px ${F}`;
-    const m = ctx.measureText(text);
-    // Sola hizalı, alfabetik taban çizgisi: mürekkep x ∈ [-left, right], y ∈ [-ascent, descent]
-    return { x: (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 200, y: (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 200 };
-  } catch {
-    return { x: 0.27, y: -0.35 };
-  }
-}
-function LevelDot({ value, size = 32 }) {
-  const text = String(value);
-  const gid = `lvl-${useId().replace(/:/g, '')}`;
-  const [ink, setInk] = useState(() => inkCenter(text));
-  useEffect(() => {
-    setInk(inkCenter(text));
-    // Yazı tipi sonradan yüklenirse ölçümü tazele
-    let alive = true;
-    document.fonts?.ready?.then(() => { if (alive) setInk(inkCenter(text)); });
-    return () => { alive = false; };
-  }, [text]);
-  const c = size / 2;
-  const fs = size * (text.length > 1 ? 0.34 : 0.375);
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ display: 'block' }} aria-label={`Seviye ${text}`}>
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor={C.gold} /><stop offset="1" stopColor={C.goldLight} />
-        </linearGradient>
-      </defs>
-      <circle cx={c} cy={c} r={c - 1.5} fill={`url(#${gid})`} stroke={C.navy} strokeWidth={3} />
-      <text x={c - ink.x * fs} y={c - ink.y * fs} fontSize={fs} fontWeight={DOT_WEIGHT} fill="#fff"
-        style={{ fontFamily: F, fontVariantNumeric: 'tabular-nums' }} textRendering="geometricPrecision">{text}</text>
-    </svg>
   );
 }
 

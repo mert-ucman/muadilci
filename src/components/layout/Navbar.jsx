@@ -6,7 +6,7 @@ import { useW } from '@/hooks/useW';
 import { Badge } from '@/components/ui/Badge';
 import { C, F, FH } from '@/constants/theme';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faRightToBracket, faUserPlus, faBars, faBell, faCheck, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faRightToBracket, faUserPlus, faBell, faCheck, faXmark } from '@fortawesome/free-solid-svg-icons';
 
 export function Navbar() {
   const { navigate, basePath } = useRouter();
@@ -532,11 +532,17 @@ export function Navbar() {
             <button
               onClick={() => openDrawer()}
               className="w-10 h-10 rounded-[10px] bg-transparent flex items-center justify-center cursor-pointer shrink-0 transition-[border-color,color] duration-200"
-              style={{ border: `1px solid ${C.border}`, color: C.text }}
+              style={{ border: `1px solid ${C.border}`, color: C.textMid }}
               onMouseEnter={e => { e.currentTarget.style.borderColor = C.gold; e.currentTarget.style.color = C.gold; }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.color = C.text; }}
+              onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.color = C.textMid; }}
             >
-              <FontAwesomeIcon icon={faBars} className="text-[15px]" />
+              {/* Piksel ızgarasına oturan burger: 40px kutu (1px kenar) → iç alan 38px;
+                  16×14 ikon tam sayı ofsetle (11, 12) ortalanır, çizgiler 2px ve y=0/6/12'de */}
+              <svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true" style={{ display: 'block' }} shapeRendering="crispEdges">
+                <rect x="0" y="0" width="16" height="2" fill="currentColor" />
+                <rect x="0" y="6" width="16" height="2" fill="currentColor" />
+                <rect x="0" y="12" width="16" height="2" fill="currentColor" />
+              </svg>
             </button>
           )}
         </div>
