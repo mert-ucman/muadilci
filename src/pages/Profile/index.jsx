@@ -199,7 +199,7 @@ function HeaderStat({ Icon, label, value, suffix, sm, accent, soon }) {
           <Icon size={13} color="#e3c891" strokeWidth={2.2} />
         </span>
         <span className="font-black text-white leading-none shrink-0" style={{ fontSize: soon ? 14 : 17, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums', fontFamily: F }}>{shown}</span>
-        <span className="font-semibold whitespace-nowrap overflow-hidden text-ellipsis min-w-0" style={{ fontSize: 12, lineHeight: 1, color: 'rgba(255,255,255,.55)', fontFamily: F }}>{label}</span>
+        {!soon && <span className="font-semibold whitespace-nowrap overflow-hidden text-ellipsis min-w-0" style={{ fontSize: 12, lineHeight: 1, color: 'rgba(255,255,255,.55)', fontFamily: F }}>{label}</span>}
         {suffix && <MpPill text={suffix} />}
       </div>
     );
@@ -1025,6 +1025,27 @@ export function ProfilePage({ queryParams }) {
                   ? <><b className="text-white">{lvl.next.title}</b> olmaya <b style={{ color: '#e9cf98' }}>{fmtInt(lvl.next.min - (user.xpTotal || 0))} XP</b> kaldı</>
                   : <b style={{ color: '#e9cf98' }}>En üst seviyedesin</b>}
               </div>
+              {/* Haftalık XP sayacı — pazartesi 00:00'da sıfırlanır */}
+              {(() => {
+                const wk = user.xpWeekly || 0;
+                const min = econ.weeklyMinXp || 0;
+                const isAdminUser = user.role === 'admin';
+                return (
+                  <div className="flex items-center justify-between gap-2 flex-wrap" style={{ marginTop: sm ? 10 : 14, paddingTop: sm ? 10 : 12, borderTop: '1px solid rgba(255,255,255,.1)' }}>
+                    <span className="inline-flex items-center gap-[6px]" style={{ fontSize: sm ? 11.5 : 12.5, color: 'rgba(255,255,255,.62)' }}>
+                      <Trophy size={sm ? 13 : 14} color="#e3c891" strokeWidth={2.2} />
+                      Bu hafta <b style={{ color: '#e9cf98', fontVariantNumeric: 'tabular-nums' }}>{fmtInt(wk)} XP</b>
+                    </span>
+                    <span style={{ fontSize: sm ? 10.5 : 11.5, color: 'rgba(255,255,255,.5)' }}>
+                      {isAdminUser
+                        ? "Pazartesi 00:00'da sıfırlanır"
+                        : wk >= min
+                          ? <>Haftalık sıralamadasın · pazartesi sıfırlanır</>
+                          : <>Sıralamaya <b className="text-white">{min - wk} XP</b> kaldı · pazartesi sıfırlanır</>}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>

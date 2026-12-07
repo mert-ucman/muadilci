@@ -699,23 +699,31 @@ exports.updateEconomyConfig = onCall({ region: REGION, enforceAppCheck: ENFORCE_
 
 // ════════════════════════════════════════════════════════════════════════════
 //  3) Haftalık liderlik sıfırlaması — Pazartesi 00:00 (İstanbul)
-//     İlk 3'ü arşivle → şampiyona rozet/sayaç → tüm xpWeekly=0
+//     Alt sınırı (weeklyMinXp) geçenlerden ilk 3'ü arşivle → XP ödülü (yalnız
+//     toplam XP) + 1.'ye şampiyon rozeti → tüm xpWeekly=0
 // ════════════════════════════════════════════════════════════════════════════
 exports.weeklyLeaderboardReset = onSchedule(
   { schedule: '0 0 * * 1', timeZone: 'Europe/Istanbul', region: REGION },
   async () => {
     const db = admin.firestore();
     const weekId = istanbulDate();   // sıfırlamanın yapıldığı pazartesi
+    const econ = await getEcon(db, { fresh: true });
 
     // Haftalık XP > 0 olan herkesi bir kez çek (hem şampiyon seçimi hem reset için).
     const allSnap = await db.collection('users').where('xpWeekly', '>', 0).get();
 
-    // ── İlk 3'ü seç ve arşivle — ADMIN sıralamaya/şampiyonluğa GİRMEZ (mod girer) ──
+    // ── İlk 3'ü seç — ADMIN sıralamaya/şampiyonluğa GİRMEZ (mod girer); alt sınırı
+    //    geçmeyen sıralamaya girmez. Sıralama leaderboard JSON'uyla aynı (eşitlikte ada göre). ──
+    const byTr = (a, b) => (a.data().name || '').localeCompare(b.data().name || '', 'tr');
     const ranked = allSnap.docs
-      .filter((d) => !isLeaderboardExcluded(d.data().role))
-      .sort((a, b) => (b.data().xpWeekly || 0) - (a.data().xpWeekly || 0));
+      .filter((d) => !d.data().deleted && !isLeaderboardExcluded(d.data().role) && (d.data().xpWeekly || 0) >= econ.weeklyMinXp)
+      .sort((a, b) => (b.data().xpWeekly || 0) - (a.data().xpWeekly || 0) || byTr(a, b));
     const top3 = ranked.slice(0, 3);
+    const rewardFor = [econ.weeklyTop1Xp, econ.weeklyTop2Xp, econ.weeklyTop3Xp];
 
+    // Zamanlayıcı yeniden denerse aynı hafta iki kez ödül verilmesin: arşiv belgesi
+    // create() ile yazılır; zaten varsa ödül/rozet adımı atlanır (sıfırlama yine yapılır).
+    let firstRun = true;
     if (top3.length) {
       const champions = top3.map((d, i) => {
         const u = d.data();
@@ -723,23 +731,43 @@ exports.weeklyLeaderboardReset = onSchedule(
           rank: i + 1, uid: d.id,
           username: u.username || null, name: u.name || 'Kullanıcı',
           photoURL: u.photoURL || null, xpWeekly: u.xpWeekly || 0,
+          rewardXp: rewardFor[i] || 0,
         };
       });
-      await db.collection('leaderboardChampions').doc(weekId).set({
-        weekId, champions, createdAt: FieldValue.serverTimestamp(),
-      });
+      try {
+        await db.collection('leaderboardChampions').doc(weekId).create({
+          weekId, champions, minXp: econ.weeklyMinXp, createdAt: FieldValue.serverTimestamp(),
+        });
+      } catch (e) {
+        if (e.code === 6 /* ALREADY_EXISTS */) firstRun = false;
+        else throw e;
+      }
+    }
 
-      // 1.'ye kalıcı şampiyon rozeti + sayaç
-      const winner = top3[0];
-      const w = winner.data();
-      const wBadges = mergeBadges(w.badges, ['weekly-champion']);
-      await winner.ref.set({
-        weeklyChampionCount: (w.weeklyChampionCount || 0) + 1,
-        badges: wBadges,
-      }, { merge: true });
-      await mirrorPublic(db, winner.id, {
-        uid: winner.id, badges: wBadges, weeklyChampionCount: (w.weeklyChampionCount || 0) + 1,
-      });
+    if (firstRun) {
+      for (let i = 0; i < top3.length; i++) {
+        const ref = top3[i].ref;
+        const xp = rewardFor[i] || 0;
+        const out = await db.runTransaction(async (tx) => {
+          const s = await tx.get(ref);
+          const u = s.data() || {};
+          const patch = { lastWeeklyReward: { weekId, rank: i + 1, xp } };
+          let badges = u.badges || [];
+          if (xp > 0) patch.xpTotal = (u.xpTotal || 0) + xp;
+          if (i === 0) {
+            // 1.'ye kalıcı şampiyon rozeti + sayaç
+            badges = mergeBadges(badges, ['weekly-champion']);
+            patch.badges = badges;
+            patch.weeklyChampionCount = (u.weeklyChampionCount || 0) + 1;
+          }
+          tx.set(ref, patch, { merge: true });
+          return { xpTotal: patch.xpTotal ?? (u.xpTotal || 0), badges, weeklyChampionCount: patch.weeklyChampionCount };
+        });
+        await mirrorPublic(db, ref.id, {
+          uid: ref.id, xpTotal: out.xpTotal, badges: out.badges,
+          ...(out.weeklyChampionCount ? { weeklyChampionCount: out.weeklyChampionCount } : {}),
+        });
+      }
     }
 
     // ── Tüm xpWeekly'i sıfırla (admin dahil; admin biriktirir ama sıralamada görünmez) ──
@@ -756,7 +784,7 @@ exports.weeklyLeaderboardReset = onSchedule(
     }
 
     await markLeaderboardDirty(db);
-    console.log(`✓ Haftalık liderlik sıfırlandı (${weekId}): ${docs.length} kullanıcı, ${top3.length} şampiyon.`);
+    console.log(`✓ Haftalık liderlik sıfırlandı (${weekId}): ${docs.length} kullanıcı, ${top3.length} ödüllü${firstRun ? '' : ' (ödüller zaten verilmişti, atlandı)'}.`);
   },
 );
 
@@ -769,6 +797,7 @@ const LB_TOP_N = 100;
 
 async function rebuildLeaderboard() {
   const db = admin.firestore();
+  const econ = await getEcon(db, { fresh: true });
   const snap = await db.collection('users').where('xpTotal', '>', 0).get();
   const rows = snap.docs
     .map((d) => ({ ...d.data(), uid: d.id }))
@@ -788,11 +817,11 @@ async function rebuildLeaderboard() {
   const allTime = [...rows]
     .sort((a, b) => b.xpTotal - a.xpTotal || byTr(a, b))
     .slice(0, LB_TOP_N);
-  const weekly = rows.filter((r) => r.xpWeekly > 0)
+  const weekly = rows.filter((r) => r.xpWeekly > 0 && r.xpWeekly >= econ.weeklyMinXp)
     .sort((a, b) => b.xpWeekly - a.xpWeekly || byTr(a, b))
     .slice(0, LB_TOP_N);
 
-  const json = JSON.stringify({ generatedAt: Date.now(), allTime, weekly });
+  const json = JSON.stringify({ generatedAt: Date.now(), weeklyMinXp: econ.weeklyMinXp, allTime, weekly });
   await admin.storage().bucket().file(LEADERBOARD_PATH).save(zlib.gzipSync(Buffer.from(json)), {
     resumable: false,
     metadata: {

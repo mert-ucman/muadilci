@@ -17,6 +17,10 @@ const ROWS = [
   { title: 'Sadece yorum', hint: 'Yorum yazılmış, puan verilmemiş.', xp: 'textOnlyXp', mp: 'textOnlyMp' },
   { title: 'Günlük MP limiti', hint: "Yalnızca değerlendirmelerden gelen MP (giriş MP'si hariç).", xp: null, mp: 'reviewDailyMpCap' },
   { title: 'İndirim kodu', hint: 'Bu kadar MP = 1 İndirim Kodu Hakkı. Haklar birikir.', xp: null, mp: 'codeCostMp' },
+  { title: 'Haftalık sıralama alt sınırı', hint: 'Haftalık sıralamaya girmek ve ödül almak için o hafta toplanması gereken en az XP.', xp: 'weeklyMinXp', mp: null },
+  { title: 'Haftanın 1.si', hint: 'Pazartesi 00:00 sıfırlamasında verilir (yalnızca toplam XP).', xp: 'weeklyTop1Xp', mp: null },
+  { title: 'Haftanın 2.si', hint: 'Pazartesi 00:00 sıfırlamasında verilir.', xp: 'weeklyTop2Xp', mp: null },
+  { title: 'Haftanın 3.sü', hint: 'Pazartesi 00:00 sıfırlamasında verilir.', xp: 'weeklyTop3Xp', mp: null },
 ];
 const COLS = 'minmax(0,1fr) 88px 88px';
 

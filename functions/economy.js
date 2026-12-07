@@ -15,6 +15,11 @@ const ECON_DEFAULTS = {
   textOnlyMp: 0,
   reviewDailyMpCap: 10,  // yorumlardan günde en fazla (giriş MP'si hariç)
   codeCostMp: 100,       // 1 İndirim Kodu Hakkı
+  // Haftalık sıralama (pazartesi 00:00 sıfırlamasında dağıtılır, yalnızca toplam XP'ye eklenir)
+  weeklyMinXp: 15,       // haftalık sıralamaya girmek için o hafta en az bu kadar XP
+  weeklyTop1Xp: 15,
+  weeklyTop2Xp: 10,
+  weeklyTop3Xp: 5,
 };
 // Her alan için izin verilen aralık (admin yanlışlıkla uçuk değer giremesin)
 const ECON_LIMITS = {
@@ -24,6 +29,8 @@ const ECON_LIMITS = {
   textOnlyXp: [0, 100], textOnlyMp: [0, 100],
   reviewDailyMpCap: [0, 1000],
   codeCostMp: [1, 100000],
+  weeklyMinXp: [0, 1000],
+  weeklyTop1Xp: [0, 1000], weeklyTop2Xp: [0, 1000], weeklyTop3Xp: [0, 1000],
 };
 
 // MP sistemi açık mı? Kapalıyken (varsayılan) hiçbir kaynaktan MP verilmez ve kupon

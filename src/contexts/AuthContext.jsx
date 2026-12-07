@@ -700,12 +700,14 @@ export function AuthProvider({ children }) {
           badges: data.badges || [],
           approvedReviewCount: data.approvedReviewCount || 0,
           weeklyChampionCount: data.weeklyChampionCount || 0,
+          lastWeeklyReward: data.lastWeeklyReward || null,
         };
         const unchanged =
           prev.role === next.role &&
           prev.xpTotal === next.xpTotal && prev.xpWeekly === next.xpWeekly && prev.mp === next.mp &&
           prev.approvedReviewCount === next.approvedReviewCount &&
           prev.weeklyChampionCount === next.weeklyChampionCount &&
+          prev.lastWeeklyReward?.weekId === next.lastWeeklyReward?.weekId &&
           (prev.badges || []).join() === next.badges.join();
         return unchanged ? prev : next;
       });

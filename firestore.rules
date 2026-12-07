@@ -32,7 +32,8 @@ service cloud.firestore {
                          && request.resource.data.get('approvedReviewCount', 0) == resource.data.get('approvedReviewCount', 0)
                          && request.resource.data.get('weeklyChampionCount', 0) == resource.data.get('weeklyChampionCount', 0)
                          && request.resource.data.get('badges', []) == resource.data.get('badges', [])
-                         && request.resource.data.get('daily', {}) == resource.data.get('daily', {}));
+                         && request.resource.data.get('daily', {}) == resource.data.get('daily', {})
+                         && request.resource.data.get('lastWeeklyReward', null) == resource.data.get('lastWeeklyReward', null));
       allow delete: if isOwner(uid) || isAdmin();
 
       // Favoriler alt-koleksiyonu

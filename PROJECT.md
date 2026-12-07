@@ -284,6 +284,7 @@ Yalnızca `status === 'approved'` yorumlardan:
 - **XP:** kalıcı prestij (seviye, rozet, Topluluk sıralaması). Günlük giriş + onaylanan değerlendirme (5 dk düzenleme süresi dolunca).
 - **MP:** harcanabilir puan (indirim kuponu). **`economyConfig/current.mpEnabled`** anahtarıyla açılır/kapanır (varsayılan **kapalı**; Admin › Ekonomi, Authenticator kodu ile). Kapalıyken hiçbir kaynaktan MP verilmez, `claimCoupon` reddedilir; profil / Kuponlarım / yorum formu MP'yi "Yakında" notuyla gösterir (`MP_SOON_TEXT`, `SoonPill`). Oranlar saklanır, açılınca geçerli olur.
 - **XP bildirimi:** `XpToaster` (App'te) — kullanıcının `xpTotal`'ı arttığında sağ üstte "+N XP kazandın" (5 sn, çarpıyla kapanır; seviye atlama / değerlendirme onayı alt notu).
+- **Haftalık sıralama:** o hafta en az `weeklyMinXp` (15) XP toplayan girer (admin hariç). Pazartesi 00:00 (`weeklyLeaderboardReset`) ilk 3'e `weeklyTop1/2/3Xp` (15/10/5) XP verilir (yalnız toplam XP), 1.'ye Haftanın Şampiyonu rozeti; `users.lastWeeklyReward` yazılır → kullanıcı sonraki girişte sağ üstte bir kez görür. `leaderboardChampions/{weekId}` create() ile yazılır → yeniden denemede çift ödül yok. Hepsi Admin › Ekonomi'den ayarlanır. Topluluk › Bu Hafta: kürsü (ilk 3) + kişisel durum ("X XP daha topla" / "N. sıradasın"); profil başlığında haftalık XP sayacı.
 - **Geriye dönük ödül:** `scripts/backfill_rewards.mjs` (önizleme; `--write` yazar, `--emulator` yerel). MP kapalıyken yalnızca XP dağıtır, `reviewRewardLedger` kayıtlarını da yazar.
 
 ---

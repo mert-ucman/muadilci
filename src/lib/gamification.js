@@ -41,6 +41,8 @@ export const ECON_DEFAULTS = {
   textOnlyXp: 1, textOnlyMp: 0,
   reviewDailyMpCap: 10,
   codeCostMp: 100,
+  weeklyMinXp: 15,
+  weeklyTop1Xp: 15, weeklyTop2Xp: 10, weeklyTop3Xp: 5,
 };
 
 // Admin Ekonomi formu için izin verilen aralıklar (sunucudaki ECON_LIMITS ile aynı)
@@ -51,6 +53,8 @@ export const ECON_LIMITS = {
   textOnlyXp: [0, 100], textOnlyMp: [0, 100],
   reviewDailyMpCap: [0, 1000],
   codeCostMp: [1, 100000],
+  weeklyMinXp: [0, 1000],
+  weeklyTop1Xp: [0, 1000], weeklyTop2Xp: [0, 1000], weeklyTop3Xp: [0, 1000],
 };
 
 // MP sistemi açık mı? (sunucudaki functions/economy.js › MP_ENABLED_DEFAULT ile aynı)

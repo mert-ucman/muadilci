@@ -5,10 +5,12 @@ import { useW } from '@/hooks/useW';
 import { C, F } from '@/constants/theme';
 import { useSeo } from '@/lib/seo';
 import { calcAllMuadilScores, calcAllBrandScores, LEADERBOARD_MIN_REVIEWS } from '@/utils/scoring';
-import { LEADERBOARD_URL, BADGE_ORDER, BADGES } from '@/lib/gamification';
+import { LEADERBOARD_URL, BADGE_ORDER, BADGES, getEconomy, ECON_DEFAULTS } from '@/lib/gamification';
+import { useAuth } from '@/contexts/AuthContext';
 import { BadgeMedal } from '@/components/shared/Badges';
 import { faTrophy, faMedal, faTriangleExclamation, faUsers } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { Crown } from 'lucide-react';
 
 function ScoreBadge({ score, count }) {
   const formatted = typeof score === 'number' ? score.toFixed(4) : score;
@@ -171,6 +173,142 @@ function UserRow({ row, rank, metric, navigate }) {
   );
 }
 
+// ── Topluluk kürsüsü: ilk 3 (2. solda, 1. ortada en yüksekte, 3. sağda) ──────
+// Metal renkleri rozet sistemindeki Bronz/Gümüş/Altın Burun ile aynı aileden.
+const PODIUM = {
+  1: { c1: '#ffe08a', c2: '#b8862b', ink: '#6b4a07', ring: '#e9c25a', step: [118, 92], avatar: [84, 62], label: 'Birinci' },
+  2: { c1: '#f1f4f7', c2: '#9aa3ad', ink: '#4a525b', ring: '#c3cad2', step: [86, 66],  avatar: [68, 52], label: 'İkinci' },
+  3: { c1: '#f0bd8a', c2: '#9a5a26', ink: '#5c3300', ring: '#d89a62', step: [64, 50],  avatar: [68, 52], label: 'Üçüncü' },
+};
+
+function PodiumSpot({ row, rank, metric, navigate, sm }) {
+  const p = PODIUM[rank];
+  const avatar = p.avatar[sm ? 1 : 0];
+  const step = p.step[sm ? 1 : 0];
+  // Bu sırada henüz kimse yoksa: soluk yer tutucu (kürsü şekli bozulmasın)
+  if (!row) {
+    return (
+      <div className="flex-1 min-w-0 flex flex-col items-center" style={{ maxWidth: 200 }} aria-hidden="true">
+        <div style={{ height: rank === 1 ? (sm ? 24 : 30) : 0 }} />
+        <div className="rounded-full grid place-items-center" style={{ width: avatar, height: avatar, border: `2px dashed ${p.ring}`, color: p.ring, fontSize: Math.round(avatar * 0.34), fontWeight: 800 }}>?</div>
+        <div className="w-full text-center px-1 text-(--color-text-light)" style={{ marginTop: sm ? 14 : 16, fontSize: sm ? 11 : 12 }}>Bu sıra boş</div>
+        <div className="w-full mt-2 rounded-t-[12px]" style={{ height: step, background: `linear-gradient(180deg, ${p.c1} 0%, ${p.c2} 100%)`, opacity: .28 }} />
+      </div>
+    );
+  }
+  const value = metric === 'weekly' ? (row.xpWeekly || 0) : (row.xpTotal || 0);
+  const initial = (row.name || '?').slice(0, 1).toLocaleUpperCase('tr-TR');
+  const go = () => { if (row.username) navigate(`/@${row.username}`); };
+  return (
+    <div className="flex-1 min-w-0 flex flex-col items-center" style={{ maxWidth: 200 }}>
+      <button type="button" onClick={go} disabled={!row.username} aria-label={`${p.label}: ${row.name}, ${value} XP`}
+        className="group flex flex-col items-center w-full border-0 bg-transparent p-0"
+        style={{ cursor: row.username ? 'pointer' : 'default', fontFamily: F }}>
+        {/* Birinciye taç */}
+        <div style={{ height: rank === 1 ? (sm ? 22 : 28) : 0, marginBottom: rank === 1 ? 2 : 0 }}>
+          {rank === 1 && <Crown size={sm ? 20 : 26} color={p.c2} fill={p.c1} strokeWidth={1.8} />}
+        </div>
+        {/* Avatar + metal halka + sıra rozeti */}
+        <div className="relative transition-transform duration-200 group-hover:-translate-y-[3px]" style={{ width: avatar, height: avatar }}>
+          <div className="w-full h-full rounded-full p-[3px]" style={{ background: `linear-gradient(160deg, ${p.c1}, ${p.c2})`, boxShadow: rank === 1 ? '0 8px 22px rgba(184,134,43,.35)' : '0 6px 16px rgba(0,0,0,.12)' }}>
+            <div className="w-full h-full rounded-full overflow-hidden grid place-items-center" style={{ background: C.goldBg, border: '2px solid #fff' }}>
+              {row.photoURL
+                ? <img src={row.photoURL} alt="" className="w-full h-full object-cover" loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                : <span className="font-extrabold" style={{ color: C.gold, fontSize: Math.round(avatar * 0.36) }}>{initial}</span>}
+            </div>
+          </div>
+          <span className="absolute left-1/2 -translate-x-1/2 grid place-items-center rounded-full font-extrabold"
+            style={{ bottom: -9, width: sm ? 20 : 24, height: sm ? 20 : 24, fontSize: sm ? 10 : 12, color: p.ink, background: `linear-gradient(160deg, ${p.c1}, ${p.c2})`, border: '2px solid #fff' }}>
+            <span className="block leading-none">{rank}</span>
+          </span>
+        </div>
+        {/* İsim + kullanıcı adı */}
+        <div className="w-full text-center px-1" style={{ marginTop: sm ? 14 : 16 }}>
+          <div className="font-bold text-(--color-text) truncate" style={{ fontSize: sm ? 12.5 : 14 }}>{row.name}</div>
+          <div className="text-(--color-text-light) truncate" style={{ fontSize: sm ? 10.5 : 11.5 }}>{row.username ? `@${row.username}` : 'anonim'}</div>
+        </div>
+        {/* Kürsü basamağı */}
+        <div className="w-full mt-2 rounded-t-[12px] flex flex-col items-center justify-start"
+          style={{
+            height: step, paddingTop: sm ? 8 : 12,
+            background: `linear-gradient(180deg, ${p.c1} 0%, ${p.c2} 100%)`,
+            boxShadow: 'inset 0 1px 0 rgba(255,255,255,.6), inset 0 -10px 18px rgba(0,0,0,.08)',
+          }}>
+          <span className="font-black leading-none" style={{ color: p.ink, fontSize: sm ? 17 : 22, fontVariantNumeric: 'tabular-nums' }}>{value}</span>
+          <span className="font-bold uppercase tracking-[.08em] mt-[3px]" style={{ color: p.ink, opacity: .75, fontSize: sm ? 9 : 10 }}>XP</span>
+        </div>
+      </button>
+    </div>
+  );
+}
+
+function Podium({ rows, metric, navigate, sm }) {
+  return (
+    <div className="flex items-end justify-center mb-5" style={{ gap: sm ? 6 : 12, paddingTop: 4, borderBottom: `1px solid ${C.border}` }}>
+      <PodiumSpot row={rows[1]} rank={2} metric={metric} navigate={navigate} sm={sm} />
+      <PodiumSpot row={rows[0]} rank={1} metric={metric} navigate={navigate} sm={sm} />
+      <PodiumSpot row={rows[2]} rank={3} metric={metric} navigate={navigate} sm={sm} />
+    </div>
+  );
+}
+
+// Bu Hafta: giriş yapmış kullanıcıya kendi durumu (sıralamaya ne kadar kaldı / kaçıncı)
+// Bu Hafta: haftalık ödül tablosu — madalya renkli üç kart (herkese görünür)
+function WeeklyRewards({ econ, sm }) {
+  const rewards = [econ.weeklyTop1Xp, econ.weeklyTop2Xp, econ.weeklyTop3Xp];
+  if (!rewards.some((x) => x > 0)) return null;
+  return (
+    <div className="mb-5">
+      <div className="flex items-baseline justify-between gap-2 flex-wrap mb-2">
+        <span className="text-[12px] font-extrabold uppercase tracking-[.08em]" style={{ color: C.navy }}>Haftalık ödüller</span>
+        <span className="text-[11.5px]" style={{ color: C.textLight }}>Her pazartesi 00:00'da hesabına eklenir</span>
+      </div>
+      <div className="grid grid-cols-3" style={{ gap: sm ? 6 : 10 }}>
+        {rewards.map((xp, i) => {
+          const p = PODIUM[i + 1];
+          return (
+            <div key={i} className="flex items-center rounded-[12px] min-w-0"
+              style={{ gap: sm ? 7 : 10, padding: sm ? '9px 8px' : '11px 14px', background: `linear-gradient(160deg, ${p.c1}33, ${p.c2}1f)`, border: `1px solid ${p.ring}` }}>
+              <span className="grid place-items-center rounded-full font-extrabold shrink-0"
+                style={{ width: sm ? 24 : 30, height: sm ? 24 : 30, fontSize: sm ? 11 : 13, color: p.ink, background: `linear-gradient(160deg, ${p.c1}, ${p.c2})`, boxShadow: 'inset 0 1px 0 rgba(255,255,255,.6)' }}>
+                <span className="block leading-none">{i + 1}</span>
+              </span>
+              <span className="min-w-0 flex flex-col">
+                <span className="font-semibold truncate" style={{ fontSize: sm ? 10 : 11, color: C.textLight }}>{i + 1}. sıra</span>
+                <span className="font-black leading-tight whitespace-nowrap" style={{ fontSize: sm ? 14 : 17, color: p.ink, fontVariantNumeric: 'tabular-nums' }}>
+                  +{xp} <span style={{ fontSize: sm ? 10 : 11, fontWeight: 800 }}>XP</span>
+                </span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function WeeklyStatus({ user, weekly, minXp, econ, sm }) {
+  const mine = user.xpWeekly || 0;
+  const idx = weekly.findIndex((r) => r.uid === user.uid);
+  let text;
+  if (mine < minXp) {
+    text = <>Haftalık sıralamaya girmek için <b style={{ color: C.navy }}>{minXp - mine} XP</b> daha topla!</>;
+  } else if (idx >= 0) {
+    text = <>Haftalık sıralamada <b style={{ color: C.navy }}>{idx + 1}. sıradasın</b>, yükselmek için daha fazla değerlendirme yap ve XP kazan.</>;
+  } else {
+    // Sıralama dosyası birkaç dakikada bir yenilenir
+    text = <>Haftalık sıralamaya girdin! Birkaç dakika içinde listede görünürsün.</>;
+  }
+  return (
+    <div className="rounded-[12px] mb-5" style={{ background: C.goldBg, border: `1px solid ${C.goldBorder}`, padding: sm ? '10px 12px' : '12px 16px' }}>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-[13px]" style={{ color: C.textMid }}>{text}</span>
+        <span className="text-[12px] font-bold whitespace-nowrap" style={{ color: C.gold }}>Bu hafta: {mine} XP</span>
+      </div>
+    </div>
+  );
+}
+
 function MetricToggle({ metric, setMetric }) {
   const Btn = ({ id, label }) => (
     <button
@@ -196,6 +334,9 @@ function MetricToggle({ metric, setMetric }) {
 }
 
 function CommunityLeaderboard({ navigate, sm }) {
+  const { user } = useAuth();
+  const [econ, setEcon] = useState(ECON_DEFAULTS);
+  useEffect(() => { let alive = true; getEconomy().then((v) => { if (alive) setEcon(v); }); return () => { alive = false; }; }, []);
   const [data, setData] = useState(null);
   const [err, setErr] = useState(false);
   const [metric, setMetric] = useState('weekly');
@@ -215,7 +356,11 @@ function CommunityLeaderboard({ navigate, sm }) {
     return () => { cancelled = true; };
   }, []);
 
-  const rows = data ? (metric === 'weekly' ? (data.weekly || []) : (data.allTime || [])) : [];
+  // Haftalık alt sınır: dosyada yazılı değer (yoksa ekonomi ayarı). Eski dosyalar için client'ta da süz.
+  const minXp = Number.isInteger(data?.weeklyMinXp) ? data.weeklyMinXp : econ.weeklyMinXp;
+  const weekly = (data?.weekly || []).filter((r) => (r.xpWeekly || 0) >= minXp);
+  const rows = data ? (metric === 'weekly' ? weekly : (data.allTime || [])) : [];
+  const showStatus = metric === 'weekly' && data && user && user.role !== 'admin';
 
   return (
     <div className="max-w-[680px] mx-auto">
@@ -230,10 +375,13 @@ function CommunityLeaderboard({ navigate, sm }) {
               {metric === 'weekly' ? 'Bu Haftanın En Aktifleri' : 'Tüm Zamanların En Aktifleri'}
             </h2>
             <p className="m-0 text-[12px] text-(--color-text-light)">
-              {metric === 'weekly' ? 'Her pazartesi sıfırlanır — bu hafta zirveyi sen tut' : 'Toplam XP’ye göre kalıcı sıralama'}
+              {metric === 'weekly' ? 'Her gün gel, yorum yap, zirve yarışına ortak ol' : 'Toplam XP’ye göre kalıcı sıralama'}
             </p>
           </div>
         </div>
+
+        {metric === 'weekly' && <WeeklyRewards econ={econ} sm={sm} />}
+        {showStatus && <WeeklyStatus user={user} weekly={weekly} minXp={minXp} econ={econ} sm={sm} />}
 
         {err ? (
           <div className="text-center py-10 text-(--color-text-light) text-[14px]">Sıralama şu anda yüklenemedi.</div>
@@ -241,11 +389,12 @@ function CommunityLeaderboard({ navigate, sm }) {
           <div className="text-center py-10 text-(--color-text-light) text-[14px]">Yükleniyor…</div>
         ) : rows.length === 0 ? (
           <div className="text-center py-10 text-(--color-text-light) text-[14px]">
-            {metric === 'weekly' ? 'Bu hafta henüz puan toplayan olmadı — ilk sen ol!' : 'Henüz sıralama oluşmadı. Yorum yaparak XP kazan!'}
+            {metric === 'weekly' ? `Bu hafta henüz ${minXp} XP toplayan olmadı — ilk sen ol!` : 'Henüz sıralama oluşmadı. Yorum yaparak XP kazan!'}
           </div>
         ) : (
           <div>
-            {rows.map((row, i) => <UserRow key={row.uid} row={row} rank={i + 1} metric={metric} navigate={navigate} />)}
+            <Podium rows={rows} metric={metric} navigate={navigate} sm={sm} />
+            {rows.slice(3).map((row, i) => <UserRow key={row.uid} row={row} rank={i + 4} metric={metric} navigate={navigate} />)}
           </div>
         )}
       </div>
