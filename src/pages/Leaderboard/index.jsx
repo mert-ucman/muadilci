@@ -10,7 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { BadgeMedal } from '@/components/shared/Badges';
 import { faTrophy, faMedal, faTriangleExclamation, faUsers } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { Crown } from 'lucide-react';
+import { Crown, Target } from 'lucide-react';
 
 function ScoreBadge({ score, count }) {
   const formatted = typeof score === 'number' ? score.toFixed(4) : score;
@@ -254,7 +254,7 @@ function Podium({ rows, metric, navigate, sm }) {
 
 // Bu Hafta: giriş yapmış kullanıcıya kendi durumu (sıralamaya ne kadar kaldı / kaçıncı)
 // Bu Hafta: haftalık ödül tablosu — madalya renkli üç kart (herkese görünür)
-function WeeklyRewards({ econ, sm }) {
+function WeeklyRewards({ econ, minXp, sm }) {
   const rewards = [econ.weeklyTop1Xp, econ.weeklyTop2Xp, econ.weeklyTop3Xp];
   if (!rewards.some((x) => x > 0)) return null;
   return (
@@ -283,6 +283,16 @@ function WeeklyRewards({ econ, sm }) {
           );
         })}
       </div>
+      {/* Katılım şartı — belirgin çağrı */}
+      {minXp > 0 && (
+        <div className="flex items-center justify-center rounded-[12px] mt-3"
+          style={{ gap: sm ? 7 : 10, padding: sm ? '11px 10px' : '13px 16px', background: `linear-gradient(135deg, ${C.navy}, #2a2418)`, boxShadow: '0 6px 18px rgba(0,0,0,.12)' }}>
+          <Target size={sm ? 15 : 19} color="#ecd29c" strokeWidth={2.4} className="shrink-0" />
+          <span className="font-extrabold text-white text-center" style={{ fontSize: sm ? 12.5 : 15, letterSpacing: '-.01em' }}>
+            En az <span style={{ color: '#ecd29c' }}>{minXp} XP</span> topla, haftalık sıralamaya katıl!
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -380,7 +390,7 @@ function CommunityLeaderboard({ navigate, sm }) {
           </div>
         </div>
 
-        {metric === 'weekly' && <WeeklyRewards econ={econ} sm={sm} />}
+        {metric === 'weekly' && <WeeklyRewards econ={econ} minXp={minXp} sm={sm} />}
         {showStatus && <WeeklyStatus user={user} weekly={weekly} minXp={minXp} econ={econ} sm={sm} />}
 
         {err ? (
@@ -389,7 +399,7 @@ function CommunityLeaderboard({ navigate, sm }) {
           <div className="text-center py-10 text-(--color-text-light) text-[14px]">Yükleniyor…</div>
         ) : rows.length === 0 ? (
           <div className="text-center py-10 text-(--color-text-light) text-[14px]">
-            {metric === 'weekly' ? `Bu hafta henüz ${minXp} XP toplayan olmadı — ilk sen ol!` : 'Henüz sıralama oluşmadı. Yorum yaparak XP kazan!'}
+            {metric === 'weekly' ? 'Bu hafta henüz sıralamaya giren olmadı — ilk sen ol!' : 'Henüz sıralama oluşmadı. Yorum yaparak XP kazan!'}
           </div>
         ) : (
           <div>
