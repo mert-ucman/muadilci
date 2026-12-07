@@ -53,6 +53,12 @@ export const ECON_LIMITS = {
   codeCostMp: [1, 100000],
 };
 
+// MP sistemi açık mı? (sunucudaki functions/economy.js › MP_ENABLED_DEFAULT ile aynı)
+// Kapalıyken MP kazanılmaz, kupon alınamaz; arayüz MP'yi "Yakında" olarak gösterir.
+export const MP_ENABLED_DEFAULT = false;
+export const MP_SOON_TEXT =
+  "MP sistemi henüz aktif değil. Çok yakında yorum yaparak MP kazanmaya ve biriktirdiğin MP'leri anlaşmalı firmalarda indirim kodlarına çevirmeye başlayabileceksin.";
+
 // Ziyaretçi başına okuma olmasın diye yalnızca ihtiyaç anında (form/profil) ve
 // sekme başına bir kez okunur.
 let _econPromise = null;
@@ -63,9 +69,10 @@ export function getEconomy() {
         const d = s.exists() ? s.data() : {};
         const v = { ...ECON_DEFAULTS };
         for (const k of Object.keys(ECON_DEFAULTS)) if (Number.isInteger(d[k])) v[k] = d[k];
+        v.mpEnabled = typeof d.mpEnabled === 'boolean' ? d.mpEnabled : MP_ENABLED_DEFAULT;
         return v;
       })
-      .catch(() => { _econPromise = null; return { ...ECON_DEFAULTS }; });
+      .catch(() => { _econPromise = null; return { ...ECON_DEFAULTS, mpEnabled: MP_ENABLED_DEFAULT }; });
   }
   return _econPromise;
 }
@@ -82,7 +89,7 @@ export function reviewKind(r) {
 }
 export function rewardFor(econ, kind) {
   if (!kind) return { xp: 0, mp: 0 };
-  return { xp: econ[`${kind}Xp`] || 0, mp: econ[`${kind}Mp`] || 0 };
+  return { xp: econ[`${kind}Xp`] || 0, mp: econ.mpEnabled ? (econ[`${kind}Mp`] || 0) : 0 };
 }
 // Biriken indirim kodu hakkı: her codeCostMp = 1 hak
 export const codeRights = (mp, econ = ECON_DEFAULTS) => Math.max(0, Math.floor((mp || 0) / econ.codeCostMp));

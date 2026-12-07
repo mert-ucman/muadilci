@@ -45,6 +45,8 @@ export function ReviewDeletionModal({ reviewId, open, onClose, onDeleted }) {
   const p = preview;
   const costs = p && (p.xp > 0 || p.mp > 0);
   const blocked = p && !p.canAfford;
+  // MP sistemi kapalıyken yorumlardan MP alınmadığı için MP satırları hiç görünmez
+  const unit = p && p.mp > 0 ? 'XP ve MP' : 'XP';
 
   return (
     <Modal open={open} onClose={onClose} title="Değerlendirmeyi sil" width="460px">
@@ -55,7 +57,7 @@ export function ReviewDeletionModal({ reviewId, open, onClose, onDeleted }) {
           <>
             <p className="text-[13px] mt-0 mb-3" style={{ color: C.textMid }}>
               Değerlendirmen kalıcı olarak silinir ve geri alınamaz.
-              {costs && ' Bu değerlendirmeden kazandığın XP ve MP hesabından geri düşülür.'}
+              {costs && ` Bu değerlendirmeden kazandığın ${unit} hesabından geri düşülür.`}
             </p>
 
             {(costs || p.countDrops || p.noRewardOnRewrite) && (
@@ -70,19 +72,19 @@ export function ReviewDeletionModal({ reviewId, open, onClose, onDeleted }) {
                   {p.badgesLost.length > 0 && (
                     <li>Kaybedilecek rozet{p.badgesLost.length > 1 ? 'ler' : ''}: <b>{p.badgesLost.map((id) => BADGES[id]?.label || id).join(', ')}</b></li>
                   )}
-                  {p.noRewardOnRewrite && <li>Bu muadile yeniden değerlendirme yazarsan <b>tekrar XP/MP kazanmazsın</b></li>}
+                  {p.noRewardOnRewrite && <li>Bu muadile yeniden değerlendirme yazarsan <b>tekrar ödül kazanmazsın</b></li>}
                 </ul>
               </div>
             )}
 
             {costs && (
               <div className="text-[12px] mb-3" style={{ color: C.textMid }}>
-                Bakiyen: <b>{p.balance.xp} XP</b> · <b>{p.balance.mp} MP</b>
+                Bakiyen: <b>{p.balance.xp} XP</b>{p.mp > 0 && <> · <b>{p.balance.mp} MP</b></>}
               </div>
             )}
 
             {blocked && (
-              <Notice>Bakiyen yetersiz: bu değerlendirmeyi silebilmek için en az {p.mp} MP ve {p.xp} XP gerekiyor.</Notice>
+              <Notice>Bakiyen yetersiz: bu değerlendirmeyi silebilmek için en az {p.mp > 0 ? `${p.mp} MP ve ` : ''}{p.xp} XP gerekiyor.</Notice>
             )}
           </>
         )}

@@ -37,7 +37,7 @@ const REGION = 'us-central1';
 // App Check yalnızca canlıda zorunlu; yerel emulator'da App Check token'ı üretilemez.
 const ENFORCE_APP_CHECK = process.env.FUNCTIONS_EMULATOR !== 'true';
 
-const { ECON_DEFAULTS, ECON_LIMITS, ECON_REF_PATH, getEcon, setEconCache } = require('./economy');
+const { ECON_DEFAULTS, ECON_LIMITS, ECON_REF_PATH, MP_ENABLED_DEFAULT, getEcon, setEconCache, mpRate } = require('./economy');
 
 // ── Değerlendirme türü ───────────────────────────────────────────────────────
 const EDIT_WINDOW_MS = 5 * 60 * 1000;   // gönderimden sonra sahibin düzenleme süresi
@@ -53,7 +53,7 @@ function reviewKind(r) {
 }
 function valueOf(econ, kind) {
   if (!kind) return { xp: 0, mp: 0 };
-  return { xp: econ[`${kind}Xp`] || 0, mp: econ[`${kind}Mp`] || 0 };
+  return { xp: econ[`${kind}Xp`] || 0, mp: mpRate(econ, `${kind}Mp`) };
 }
 // Düzenleme süresi doldu mu? (createdAt yoksa — eski/elle yazılmış belge — dolmuş sayılır)
 function editWindowOver(r, now = Date.now()) {
@@ -180,13 +180,14 @@ exports.claimDailyLogin = onCall({ region: REGION, enforceAppCheck: ENFORCE_APP_
       return { alreadyClaimed: true, mp: u.mp || 0, xpTotal: u.xpTotal || 0, xpWeekly: u.xpWeekly || 0, badges: u.badges || [] };
     }
     daily.login = true;
+    const loginMp  = mpRate(econ, 'loginMp');
     const xpTotal  = (u.xpTotal  || 0) + econ.loginXp;
     const xpWeekly = (u.xpWeekly || 0) + econ.loginXp;
-    const mp       = (u.mp       || 0) + econ.loginMp;
+    const mp       = (u.mp       || 0) + loginMp;
     tx.set(userRef, { xpTotal, xpWeekly, mp, daily }, { merge: true });
     return {
       alreadyClaimed: false,
-      awardedXp: econ.loginXp, awardedMp: econ.loginMp,
+      awardedXp: econ.loginXp, awardedMp: loginMp,
       xpTotal, xpWeekly, mp, badges: u.badges || [],
     };
   });
@@ -625,7 +626,7 @@ exports.economyAdminState = onCall({ region: REGION, enforceAppCheck: ENFORCE_AP
   return {
     totpEnabled: tSnap.exists && tSnap.data().enabled === true,
     values: econ,
-    defaults: ECON_DEFAULTS,
+    defaults: { ...ECON_DEFAULTS, mpEnabled: MP_ENABLED_DEFAULT },
     limits: ECON_LIMITS,
     updatedAt: c.updatedAt?.toMillis?.() ?? null,
     updatedByName: c.updatedByName || null,
@@ -671,10 +672,13 @@ exports.updateEconomyConfig = onCall({ region: REGION, enforceAppCheck: ENFORCE_
     }
     values[k] = n;
   }
+  // MP sistemi anahtarı: gönderilmezse mevcut durum korunur
+  const before = await getEcon(db, { fresh: true });
+  values.mpEnabled = typeof input.mpEnabled === 'boolean' ? input.mpEnabled : before.mpEnabled;
+
   const ok = await consumeTotp(db, request.auth.uid, request.data?.code);
   if (!ok) throw new HttpsError('invalid-argument', 'Authenticator kodu hatalı.');
 
-  const before = await getEcon(db, { fresh: true });
   const uSnap = await db.collection('users').doc(request.auth.uid).get();
   const u = uSnap.data() || {};
   const updatedByName = u.username ? `@${u.username}` : (u.name || 'admin');

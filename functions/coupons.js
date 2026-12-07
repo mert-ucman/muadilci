@@ -154,6 +154,9 @@ exports.claimCoupon = onCall(opts, async (request) => {
   const partnerId = String(request.data?.partnerId || '').trim();
   if (!partnerId) throw new HttpsError('invalid-argument', 'Firma seçilmedi.');
   const econ = await getEcon(db);
+  if (!econ.mpEnabled) {
+    throw new HttpsError('failed-precondition', 'MP sistemi henüz aktif değil. Kuponlar çok yakında açılacak.');
+  }
   const cost = econ.codeCostMp;
 
   const userRef = db.collection('users').doc(auth.uid);

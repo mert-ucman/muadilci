@@ -10,7 +10,8 @@ import { Card, Badge, Btn, Input, Modal } from '@/components/ui';
 import { C, F, FH } from '@/constants/theme';
 import { useSeo } from '@/lib/seo';
 import { BadgeCollection, LevelLadder, BadgeMedal } from '@/components/shared/Badges';
-import { levelFor, BADGE_ORDER, BADGES, getEconomy, ECON_DEFAULTS, codeRights } from '@/lib/gamification';
+import { levelFor, BADGE_ORDER, BADGES, getEconomy, ECON_DEFAULTS, codeRights, MP_SOON_TEXT } from '@/lib/gamification';
+import { SoonPill } from '@/components/shared/SoonPill';
 import { isRated } from '@/utils/scoring';
 import { ReviewDeletionModal } from '@/components/shared/ReviewDeletionModal';
 import { ListsTab } from './ListsTab';
@@ -186,7 +187,9 @@ function MpPill({ text }) {
   );
 }
 
-function HeaderStat({ Icon, label, value, suffix, sm, accent }) {
+function HeaderStat({ Icon, label, value, suffix, sm, accent, soon }) {
+  // soon: değer yerine "Yakında" (MP sistemi henüz kapalıyken)
+  const shown = soon ? 'Yakında' : fmtInt(value);
   const bg = accent ? 'linear-gradient(160deg, rgba(38,30,20,.97), rgba(22,19,15,.97))' : 'rgba(20,18,15,.94)';
   // Mobil: 2×2 ızgarada ince, yatay satır → [ikon] sayı etiket (MP)
   if (sm) {
@@ -195,7 +198,7 @@ function HeaderStat({ Icon, label, value, suffix, sm, accent }) {
         <span className="flex items-center justify-center rounded-full shrink-0" style={{ width: 26, height: 26, background: 'rgba(201,164,107,.14)', boxShadow: 'inset 0 0 0 1px rgba(201,164,107,.28)' }}>
           <Icon size={13} color="#e3c891" strokeWidth={2.2} />
         </span>
-        <span className="font-black text-white leading-none shrink-0" style={{ fontSize: 17, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums', fontFamily: F }}>{fmtInt(value)}</span>
+        <span className="font-black text-white leading-none shrink-0" style={{ fontSize: soon ? 14 : 17, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums', fontFamily: F }}>{shown}</span>
         <span className="font-semibold whitespace-nowrap overflow-hidden text-ellipsis min-w-0" style={{ fontSize: 12, lineHeight: 1, color: 'rgba(255,255,255,.55)', fontFamily: F }}>{label}</span>
         {suffix && <MpPill text={suffix} />}
       </div>
@@ -211,8 +214,8 @@ function HeaderStat({ Icon, label, value, suffix, sm, accent }) {
         </span>
       )}
       {/* Sayı tek başına → hücrede tam ortada; birim (MP) etiket satırında yuvarlak rozet */}
-      <span className="font-black text-white leading-none" style={{ marginTop: sm ? 0 : 12, fontSize: sm ? 21 : 34, letterSpacing: '-.03em', fontVariantNumeric: 'tabular-nums', fontFamily: F }}>
-        {fmtInt(value)}
+      <span className="font-black text-white leading-none" style={{ marginTop: sm ? 0 : 12, fontSize: soon ? (sm ? 16 : 24) : (sm ? 21 : 34), letterSpacing: '-.03em', fontVariantNumeric: 'tabular-nums', fontFamily: F }}>
+        {shown}
       </span>
       <span className="inline-flex items-center justify-center whitespace-nowrap" style={{ marginTop: sm ? 7 : 9, gap: 5, height: 16 }}>
         <span className={`font-bold ${sm ? '' : 'uppercase tracking-[.1em]'}`} style={{ fontSize: sm ? 10.5 : 10.5, lineHeight: 1, color: 'rgba(255,255,255,.5)', fontFamily: F }}>{label}</span>
@@ -996,7 +999,7 @@ export function ProfilePage({ queryParams }) {
           <div className="grid" style={{ marginTop: sm ? 16 : 28, gridTemplateColumns: sm || w < 900 ? 'minmax(0,1fr)' : 'minmax(0,1.45fr) minmax(0,1fr)', gap: sm ? 10 : 16 }}>
             {/* Metrikler: 1px boşluklu ızgara → hücreler arası ince çizgiler */}
             <div className="grid overflow-hidden" style={{ borderRadius: sm ? 14 : 18, gridTemplateColumns: sm ? 'repeat(2,minmax(0,1fr))' : 'repeat(4,minmax(0,1fr))', gap: 1, background: 'rgba(255,255,255,.09)', border: '1px solid rgba(255,255,255,.09)' }}>
-              <HeaderStat Icon={Gem} label="Puan" value={user.mp || 0} suffix="MP" sm={sm} accent />
+              <HeaderStat Icon={Gem} label="Puan" value={user.mp || 0} suffix="MP" sm={sm} accent soon={!econ.mpEnabled} />
               <HeaderStat Icon={MessageSquare} label="Değerlendirme" value={myComments.length} sm={sm} />
               <HeaderStat Icon={Heart} label="Favori" value={favTotal} sm={sm} />
               <HeaderStat Icon={ListChecks} label="Liste" value={lists.length} sm={sm} />
@@ -1174,7 +1177,19 @@ export function ProfilePage({ queryParams }) {
                   </div>
                 </div>
 
-                {/* Muadilci Puanı cüzdanı */}
+                {/* Muadilci Puanı cüzdanı — MP sistemi kapalıyken "Yakında" */}
+                {!econ.mpEnabled ? (
+                <div className="rounded-[16px] border mb-6" style={{ background: C.goldBg, borderColor: C.goldBorder, padding: '18px' }}>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="text-[11px] font-semibold uppercase tracking-[.05em]" style={{ color: C.gold }}>Muadilci Puanı</div>
+                    <SoonPill />
+                  </div>
+                  <p className="text-[13px] leading-[1.55] mt-2 mb-0" style={{ color: C.textMid }}>{MP_SOON_TEXT}</p>
+                  <div className="flex mt-4">
+                    <Btn disabled style={{ flex: 1, justifyContent: 'center' }}>Kupon Al · Yakında</Btn>
+                  </div>
+                </div>
+                ) : (
                 <div className="rounded-[16px] border mb-6" style={{ background: C.goldBg, borderColor: C.goldBorder, padding: '18px' }}>
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div>
@@ -1201,6 +1216,7 @@ export function ProfilePage({ queryParams }) {
                     <Btn onClick={openCoupons} style={{ flex: 1, justifyContent: 'center' }}>Kupon Al</Btn>
                   </div>
                 </div>
+                )}
 
                 <BadgeCollection
                   approvedReviewCount={user.approvedReviewCount || 0}

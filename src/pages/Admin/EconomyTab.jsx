@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
+import { Switch } from '@/components/shared/Switch';
 import { Btn, Card } from '@/components/ui';
 import { C, F } from '@/constants/theme';
 import {
@@ -86,7 +87,8 @@ export function EconomyTab() {
   const save = async () => {
     setSaving(true); setMsg(null);
     try {
-      const payload = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, Number(v)]));
+      // mpEnabled aç/kapa, diğerleri tam sayı
+      const payload = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, k === 'mpEnabled' ? v === 'true' : Number(v)]));
       await updateEconomyConfigFn({ values: payload, code: code.trim() });
       invalidateEconomy();
       setCode('');
@@ -152,6 +154,25 @@ export function EconomyTab() {
             Ekonomi sunucu fonksiyonları henüz yayında değil. Değerler Firebase'den okunuyor; kaydetme ve Authenticator, fonksiyonlar deploy edilince çalışır.
           </div>
         )}
+
+        {/* MP sistemi anahtarı: kapalıyken MP verilmez, kupon alınamaz, kullanıcılar "Yakında" notu görür */}
+        {(() => {
+          const on = values.mpEnabled === 'true';
+          const changed = String(state.values.mpEnabled) !== values.mpEnabled;
+          return (
+            <div className="flex items-center justify-between gap-4 rounded-[12px] border px-4 py-3 mb-4" style={{ borderColor: changed ? C.gold : C.border, background: on ? C.goldBg : C.card }}>
+              <div className="min-w-0">
+                <div className="text-[13px] font-bold text-(--color-navy)">MP sistemi {on ? 'açık' : 'kapalı'}</div>
+                <div className="text-[11px]" style={{ color: C.textLight }}>
+                  {on
+                    ? 'Kullanıcılar aşağıdaki oranlarla MP kazanır ve kupon alabilir.'
+                    : 'Hiçbir kaynaktan MP verilmez, kupon alınamaz. Kullanıcılar MP alanlarında "Yakında" notunu görür. Aşağıdaki MP oranları saklanır, açınca geçerli olur.'}
+                </div>
+              </div>
+              <Switch on={on} label="MP sistemi" onChange={(v) => { setValues((x) => ({ ...x, mpEnabled: String(v) })); setMsg(null); }} />
+            </div>
+          );
+        })()}
 
         <div className="rounded-[12px] border overflow-hidden" style={{ borderColor: C.border }}>
           <div className="grid gap-3 px-4 py-2 text-[11px] font-bold uppercase tracking-[.05em]" style={{ gridTemplateColumns: COLS, background: C.surface, color: C.textMid }}>

@@ -5,6 +5,10 @@ import { useData } from '@/contexts/DataContext';
 import { useW } from '@/hooks/useW';
 import { calcScores, isRated } from '@/utils/scoring';
 import { getEconomy, ECON_DEFAULTS, rewardFor, hasRewardedBefore } from '@/lib/gamification';
+import { SoonPill } from '@/components/shared/SoonPill';
+
+// "5 XP + 2 MP" — MP yoksa (ya da MP sistemi kapalıysa) yalnızca "5 XP"
+const fmtReward = (r) => (r.mp ? `${r.xp} XP + ${r.mp} MP` : `${r.xp} XP`);
 import { ReviewDeletionModal } from '@/components/shared/ReviewDeletionModal';
 import { containsProfanity, findProfanityMatches } from '@/utils/profanity';
 import { validateReviewText, REVIEW_MIN_LENGTH } from '@/utils/reviewValidation';
@@ -237,7 +241,7 @@ function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOrigin
         style={{ border: `1px solid ${(profanityError || textError) ? C.red : C.border}`, color: C.text, background: C.card, marginBottom: (profanityError || textError) ? '6px' : '6px' }}
       />
       <div className="flex justify-between items-center gap-2 mb-3 text-[11px] flex-wrap">
-        <span style={{ color: C.textLight }}>MP kazanmak için üç puanı da ver ve yorum yaz.</span>
+        <span style={{ color: C.textLight }}>{econ.mpEnabled ? 'MP kazanmak için üç puanı da ver ve yorum yaz.' : 'En çok XP için üç puanı da ver ve yorum yaz.'}</span>
         {cText.trim().length > 0 && (
           <span style={{ color: cText.trim().length < REVIEW_MIN_LENGTH ? C.red : C.green }}>
             {cText.trim().length}/{REVIEW_MIN_LENGTH} karakter
@@ -323,15 +327,17 @@ function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOrigin
       </div>
       {noReward && !isEditMode ? (
         <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: C.orangeBg, border: '1px solid #f0c878', color: C.text }}>
-          <div className="font-bold mb-1" style={{ color: C.orange }}>Bu değerlendirme XP/MP kazandırmaz</div>
+          <div className="font-bold mb-1" style={{ color: C.orange }}>Bu değerlendirme {econ.mpEnabled ? 'XP/MP' : 'XP'} kazandırmaz</div>
           Bu muadil için daha önce ödül aldın ve o değerlendirmeni sildin. Aynı muadile yazdığın yeni değerlendirme yayınlanır ama tekrar ödül vermez.
         </div>
       ) : (
         <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: C.card, border: `1px solid ${C.goldBorder}`, color: C.textMid }}>
           <div className="font-bold mb-1" style={{ color: C.gold }}>Kazanacakların</div>
-          <div>Puan + yorum: <b>{full.xp} XP + {full.mp} MP</b></div>
-          <div>Sadece puan: <b>{econ.scoreOnlyXp} XP + {econ.scoreOnlyMp} MP</b> · Sadece yorum: <b>{econ.textOnlyXp} XP{econ.textOnlyMp ? ` + ${econ.textOnlyMp} MP` : ''}</b></div>
-          <div className="mt-1" style={{ color: C.textLight }}>MP'nin tamamı için koku benzerliği, yayılım ve kalıcılık puanlarının üçünü de ver ve yorum yaz.</div>
+          <div>Puan + yorum: <b>{fmtReward(full)}</b></div>
+          <div>Sadece puan: <b>{fmtReward(rewardFor(econ, 'scoreOnly'))}</b> · Sadece yorum: <b>{fmtReward(rewardFor(econ, 'textOnly'))}</b></div>
+          {econ.mpEnabled
+            ? <div className="mt-1" style={{ color: C.textLight }}>MP'nin tamamı için koku benzerliği, yayılım ve kalıcılık puanlarının üçünü de ver ve yorum yaz.</div>
+            : <div className="mt-1 flex items-center gap-2" style={{ color: C.textLight }}><span>MP</span><SoonPill /></div>}
         </div>
       )}
       {!isMod && !isAdmin && <div className="text-[12px] mb-2" style={{ color: C.orange }}>Değerlendirmen moderatör onayından sonra yayınlanacak.</div>}
@@ -341,7 +347,7 @@ function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOrigin
           <ul className="m-0 pl-4 flex flex-col gap-[2px]">
             <li>Gönderdikten sonra yalnızca <b>5 dakika</b> düzenleyebilirsin. Düzeltmek istediğin bir şey olursa bu süre içinde düzelt.</li>
             {!noReward && <li>Ödülün, değerlendirmen onaylanıp bu süre dolunca hesabına eklenir.</li>}
-            <li>Değerlendirmeni sonradan silersen kazandığın XP/MP hesabından düşülür ve bu muadile yeniden yazdığın değerlendirme <b>tekrar ödül kazandırmaz</b>.</li>
+            <li>Değerlendirmeni sonradan silersen kazandığın {econ.mpEnabled ? 'XP/MP' : 'XP'} hesabından düşülür ve bu muadile yeniden yazdığın değerlendirme <b>tekrar ödül kazandırmaz</b>.</li>
           </ul>
         </div>
       )}
@@ -353,14 +359,14 @@ function CommentForm({ initialValues, isEditMode, isMod, isAdmin, sm, ownsOrigin
         return (
           <div className="rounded-lg px-3 py-3 mb-2 text-[13px]" style={{ background: C.orangeBg, border: '1px solid #f0c878', color: C.text }}>
             <div className="font-bold mb-1" style={{ color: C.orange }}>
-              {lossConfirm === 'textOnly' && !got.mp
+              {econ.mpEnabled && lossConfirm === 'textOnly' && !got.mp
                 ? 'MP kazanamayacaksın, emin misin?'
                 : `${lost || 'Ödülün bir kısmını'} kazanamayacaksın, emin misin?`}
             </div>
             <div className="mb-2" style={{ color: C.textMid }}>
               {lossConfirm === 'textOnly'
-                ? <>Puan vermediğin için yalnızca <b>{got.xp} XP{got.mp ? ` + ${got.mp} MP` : ''}</b> kazanırsın. Üç puanı da verirsen <b>{full.xp} XP + {full.mp} MP</b> kazanırsın.</>
-                : <>Yorum yazmadığın için <b>{got.xp} XP + {got.mp} MP</b> kazanırsın. Yorum da eklersen <b>{full.xp} XP + {full.mp} MP</b> kazanırsın.</>}
+                ? <>Puan vermediğin için yalnızca <b>{fmtReward(got)}</b> kazanırsın. Üç puanı da verirsen <b>{fmtReward(full)}</b> kazanırsın.</>
+                : <>Yorum yazmadığın için <b>{fmtReward(got)}</b> kazanırsın. Yorum da eklersen <b>{fmtReward(full)}</b> kazanırsın.</>}
             </div>
             <div className="flex gap-2 justify-end flex-wrap">
               <Btn variant="secondary" size="sm" onClick={() => setLossConfirm(null)}>{lossConfirm === 'textOnly' ? 'Puan ekle' : 'Yorum ekle'}</Btn>
@@ -1400,7 +1406,7 @@ export function ComparisonPage({ queryParams }) {
         onClose={() => setDeletionReviewId(null)}
         onDeleted={(d) => {
           setShowCForm(false); setIsEditMode(false); setEditInitials(null);
-          const cost = d?.deducted && (d.deducted.xp || d.deducted.mp) ? ` Hesabından ${d.deducted.xp} XP ve ${d.deducted.mp} MP düşüldü.` : '';
+          const cost = d?.deducted && (d.deducted.xp || d.deducted.mp) ? ` Hesabından ${[d.deducted.xp ? `${d.deducted.xp} XP` : null, d.deducted.mp ? `${d.deducted.mp} MP` : null].filter(Boolean).join(' ve ')} düşüldü.` : '';
           setPostSubmitMsg({ kind: 'pending', text: `Değerlendirmen silindi.${cost}` });
         }}
       />

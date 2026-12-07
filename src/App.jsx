@@ -7,6 +7,7 @@ import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/layout/Footer';
 import { VerificationGate } from '@/components/shared/VerificationGate';
 import { PendingReviewResumer } from '@/components/shared/PendingReviewResumer';
+import { XpToaster } from '@/components/shared/XpToaster';
 import { claimDailyLoginFn, istanbulToday } from '@/lib/gamification';
 import { LandingPage } from '@/pages/Landing';
 
@@ -153,6 +154,7 @@ export function App() {
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', overflowX: 'hidden' }}>
       <VerificationGate />
       <PendingReviewResumer />
+      <XpToaster />
       {!noLayout && <Navbar />}
       <div style={{ flex: 1 }}>
         <Suspense fallback={<PageSpinner />}>

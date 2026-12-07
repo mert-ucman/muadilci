@@ -279,6 +279,15 @@ Yalnızca `status === 'approved'` yorumlardan:
 
 ---
 
+## Oyunlaştırma (XP / MP)
+
+- **XP:** kalıcı prestij (seviye, rozet, Topluluk sıralaması). Günlük giriş + onaylanan değerlendirme (5 dk düzenleme süresi dolunca).
+- **MP:** harcanabilir puan (indirim kuponu). **`economyConfig/current.mpEnabled`** anahtarıyla açılır/kapanır (varsayılan **kapalı**; Admin › Ekonomi, Authenticator kodu ile). Kapalıyken hiçbir kaynaktan MP verilmez, `claimCoupon` reddedilir; profil / Kuponlarım / yorum formu MP'yi "Yakında" notuyla gösterir (`MP_SOON_TEXT`, `SoonPill`). Oranlar saklanır, açılınca geçerli olur.
+- **XP bildirimi:** `XpToaster` (App'te) — kullanıcının `xpTotal`'ı arttığında sağ üstte "+N XP kazandın" (5 sn, çarpıyla kapanır; seviye atlama / değerlendirme onayı alt notu).
+- **Geriye dönük ödül:** `scripts/backfill_rewards.mjs` (önizleme; `--write` yazar, `--emulator` yerel). MP kapalıyken yalnızca XP dağıtır, `reviewRewardLedger` kayıtlarını da yazar.
+
+---
+
 ## Küfür Filtresi
 
 `containsProfanity(text)` — 6 teknik: büyük/küçük harf, Türkçe varyant, leet-speak, ayraç, tekrar harf, sesli harf çıkarma.

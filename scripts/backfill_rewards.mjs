@@ -5,6 +5,11 @@
  *  - Her onaylı ve henüz ödüllendirilmemiş (rewarded != true) değerlendirme, türüne göre
  *    (puan+yorum / sadece puan / sadece yorum) güncel ekonomi değerini alır.
  *  - Günlük MP limiti UYGULANMAZ (karar: geçmiş yorumların MP'si doğrudan bakiyeye).
+ *  - MP sistemi KAPALIYSA (economyConfig/current.mpEnabled != true) yalnızca XP verilir,
+ *    rewardedMp = 0 yazılır. rewardType saklandığı için MP açılınca geriye dönük MP
+ *    ayrıca hesaplanabilir (rewardBackfill: true işaretli yorumlar).
+ *  - reviewRewardLedger/{userId_muadilId} yazılır → yorum silinip yeniden yazılırsa
+ *    tekrar ödül alınmaz (sunucudaki kuralla aynı).
  *  - Haftalık XP'ye EKLENMEZ: rewardedAt = yorumun createdAt'i → haftalık sıralama şişmez,
  *    silmede de haftalıktan düşülmez.
  *  - Kullanıcı: xpTotal / mp / approvedReviewCount artırılır, rozetler yeni sayıya göre eklenir.
@@ -91,11 +96,12 @@ function reviewKind(r) {
 
 async function main() {
   // Güncel ekonomi (admin değiştirdiyse onu kullan)
-  let econ = { ...ECON_DEFAULTS };
+  let econ = { ...ECON_DEFAULTS, mpEnabled: false };
   try {
     const c = await api(`${BASE}/economyConfig/current`);
-    for (const k of Object.keys(econ)) if (Number.isInteger(val(c.fields?.[k]))) econ[k] = val(c.fields[k]);
-  } catch { /* belge yok → varsayılanlar */ }
+    for (const k of Object.keys(ECON_DEFAULTS)) if (Number.isInteger(val(c.fields?.[k]))) econ[k] = val(c.fields[k]);
+    econ.mpEnabled = val(c.fields?.mpEnabled) === true;
+  } catch { /* belge yok → varsayılanlar (MP kapalı) */ }
 
   const [reviewDocs, userDocs] = await Promise.all([listAll('reviews'), listAll('users')]);
   const users = new Map(userDocs.map((d) => [idOf(d), Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, val(v)]))]));
@@ -111,10 +117,10 @@ async function main() {
     if (!r.userId || r.userId === 'deleted' || !u || u.deleted) { skipped.noUser++; continue; }
     const kind = reviewKind(r);
     if (!kind) { skipped.empty++; continue; }
-    const xp = econ[`${kind}Xp`], mp = econ[`${kind}Mp`];
+    const xp = econ[`${kind}Xp`], mp = econ.mpEnabled ? econ[`${kind}Mp`] : 0;
     if (!perUser.has(r.userId)) perUser.set(r.userId, { reviews: [], xp: 0, mp: 0 });
     const e = perUser.get(r.userId);
-    e.reviews.push({ id: idOf(d), kind, xp, mp, createdAt: f.createdAt?.timestampValue || null });
+    e.reviews.push({ id: idOf(d), kind, xp, mp, muadilId: r.muadilId || null, createdAt: f.createdAt?.timestampValue || null });
     e.xp += xp; e.mp += mp;
   }
 
@@ -142,6 +148,7 @@ async function main() {
   writeFileSync(PREVIEW_PATH, JSON.stringify({ generatedAt: new Date().toISOString(), econ, skipped, totals, rows }, null, 2));
 
   console.log(EMULATOR ? 'HEDEF: YEREL EMULATOR (127.0.0.1:8080)' : 'HEDEF: CANLI FIRESTORE');
+  console.log(econ.mpEnabled ? 'MP sistemi: AÇIK (MP de dağıtılır)' : 'MP sistemi: KAPALI (yalnızca XP dağıtılır)');
   console.log(`Ekonomi: puan+yorum ${econ.fullXp} XP + ${econ.fullMp} MP · sadece puan ${econ.scoreOnlyXp}+${econ.scoreOnlyMp} · sadece yorum ${econ.textOnlyXp}+${econ.textOnlyMp}`);
   console.log(`Atlanan: ${JSON.stringify(skipped)}`);
   console.table(rows.map((r) => ({ kullanici: r.user, rol: r.role, yorum: r.reviews, '+XP': r.addXp, '+MP': r.addMp, 'XP sonra': r.xpAfter, 'MP sonra': r.mpAfter, 'yeni rozet': r.newBadges.join(', ') })));
@@ -182,6 +189,18 @@ async function main() {
         },
         updateMask: { fieldPaths: ['rewarded', 'rewardType', 'rewardedXp', 'rewardedMp', 'rewardedAt', 'rewardBackfill'] },
         currentDocument: { exists: true },
+      })),
+      // Tekrar-ödül engeli: kullanıcı + muadil başına bir kayıt (içeriksiz)
+      ...[...new Map(r.reviewItems.filter((it) => it.muadilId).map((it) => [it.muadilId, it])).values()].map((it) => ({
+        update: {
+          name: `${DB_PATH}/reviewRewardLedger/${r.uid}_${it.muadilId}`,
+          fields: {
+            userId: { stringValue: r.uid },
+            muadilId: { stringValue: it.muadilId },
+            firstRewardedAt: { timestampValue: it.createdAt || now },
+            backfill: { booleanValue: true },
+          },
+        },
       })),
     ];
     await api(`${BASE}:commit`, { method: 'POST', body: JSON.stringify({ writes }) });

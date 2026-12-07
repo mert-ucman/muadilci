@@ -5,7 +5,8 @@ import { fileToResizedDataURL } from '@/utils/image';
 import { uploadDataURL } from '@/lib/storage';
 import { listenMyClaims, reportCouponCodeFn, CLAIM_STATUS, REPORT_IMAGE_COUNT } from '@/lib/coupons';
 import { PartnerLogo } from '@/components/shared/CouponModal';
-import { codeRights } from '@/lib/gamification';
+import { codeRights, MP_SOON_TEXT } from '@/lib/gamification';
+import { SoonPill } from '@/components/shared/SoonPill';
 import { Gift } from 'lucide-react';
 
 const fmtDate = (ts) => (ts?.toDate ? ts.toDate().toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
@@ -26,7 +27,17 @@ export function CouponsTab({ userId, sm, mp = 0, econ, onOpenCouponModal, onShow
 
   return (
     <div className="flex flex-col gap-3" style={{ fontFamily: F }}>
-      {/* Bakiye şeridi — kupon alınmış olsa da her zaman görünür */}
+      {/* MP sistemi kapalı: bakiye yerine "Yakında" notu, kupon alınamaz */}
+      {!econ.mpEnabled ? (
+        <div className="rounded-[14px]" style={{ background: C.goldBg, border: `1px solid ${C.goldBorder}`, padding: sm ? '12px 14px' : '14px 18px' }}>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="text-[11px] font-semibold uppercase tracking-[.05em]" style={{ color: C.gold }}>Muadilci Puanı</div>
+            <SoonPill />
+          </div>
+          <p className="text-[13px] leading-[1.55] mt-2 mb-0" style={{ color: C.textMid }}>{MP_SOON_TEXT}</p>
+        </div>
+      ) : (
+      /* Bakiye şeridi — kupon alınmış olsa da her zaman görünür */
       <div className="flex items-center justify-between gap-3 flex-wrap rounded-[14px]"
         style={{ background: C.goldBg, border: `1px solid ${C.goldBorder}`, padding: sm ? '12px 14px' : '14px 18px' }}>
         <div>
@@ -40,11 +51,12 @@ export function CouponsTab({ userId, sm, mp = 0, econ, onOpenCouponModal, onShow
         </div>
         <Btn size="sm" onClick={onOpenCouponModal}>Kupon Al</Btn>
       </div>
+      )}
 
       {claims === null && <div className="text-center py-10 text-[13px]" style={{ color: C.textLight }}>Yükleniyor…</div>}
       {claims && !claims.length && (
         <div className="text-center text-[13px]" style={{ padding: sm ? '32px 20px' : '48px', color: C.textLight }}>
-          Henüz kupon almadın.
+          {econ.mpEnabled ? 'Henüz kupon almadın.' : 'Henüz kuponun yok.'}
         </div>
       )}
       {(claims || []).map((c) => {

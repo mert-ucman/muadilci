@@ -26,6 +26,11 @@ const ECON_LIMITS = {
   codeCostMp: [1, 100000],
 };
 
+// MP sistemi açık mı? Kapalıyken (varsayılan) hiçbir kaynaktan MP verilmez ve kupon
+// alınamaz; arayüz MP'yi "Yakında" olarak gösterir. Oranlar (yukarıdaki *Mp alanları)
+// saklanır, anahtar açılınca o oranlarla kazanım başlar. Admin › Ekonomi'den açılır.
+const MP_ENABLED_DEFAULT = false;
+
 const ECON_REF_PATH = 'economyConfig/current';
 const _econMem = { v: null, ts: 0 };
 const ECON_MEM_TTL_MS = 60 * 1000;
@@ -43,11 +48,15 @@ async function getEcon(db, { fresh = false } = {}) {
   for (const k of Object.keys(ECON_DEFAULTS)) {
     if (Number.isInteger(stored[k])) v[k] = stored[k];
   }
+  v.mpEnabled = typeof stored.mpEnabled === 'boolean' ? stored.mpEnabled : MP_ENABLED_DEFAULT;
   _econMem.v = v; _econMem.ts = Date.now();
   return v;
 }
 
+// Kazanımda verilecek MP: sistem kapalıysa her zaman 0
+const mpRate = (econ, key) => (econ.mpEnabled ? (econ[key] || 0) : 0);
+
 // updateEconomyConfig kaydettikten sonra bellek önbelleğini tazeler
 function setEconCache(v) { _econMem.v = v; _econMem.ts = Date.now(); }
 
-module.exports = { ECON_DEFAULTS, ECON_LIMITS, ECON_REF_PATH, getEcon, setEconCache };
+module.exports = { ECON_DEFAULTS, ECON_LIMITS, ECON_REF_PATH, MP_ENABLED_DEFAULT, getEcon, setEconCache, mpRate };
