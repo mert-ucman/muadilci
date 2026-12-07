@@ -5,7 +5,7 @@ import { useW } from '@/hooks/useW';
 import { C, F } from '@/constants/theme';
 import { useSeo } from '@/lib/seo';
 import { calcAllMuadilScores, calcAllBrandScores, LEADERBOARD_MIN_REVIEWS } from '@/utils/scoring';
-import { LEADERBOARD_URL, BADGE_ORDER } from '@/lib/gamification';
+import { LEADERBOARD_URL, BADGE_ORDER, BADGES } from '@/lib/gamification';
 import { BadgeMedal } from '@/components/shared/Badges';
 import { faTrophy, faMedal, faTriangleExclamation, faUsers } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -160,7 +160,7 @@ function UserRow({ row, rank, metric, navigate }) {
       </div>
       {miniBadges.length > 0 && (
         <div className="hidden sm:flex items-center gap-[3px] shrink-0">
-          {miniBadges.map((id) => <BadgeMedal key={id} id={id} size={22} unlocked />)}
+          {miniBadges.map((id) => <BadgeMedal key={id} badge={BADGES[id]} size={22} unlocked />)}
         </div>
       )}
       <div className="flex flex-col items-end shrink-0 w-[46px]">
